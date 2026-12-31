@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   release-windows:
-    name: Build & sign Windows server and desktop client
+    name: Build & sign offline Windows server and client installers
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -68,7 +68,66 @@ jobs:
       - name: Build release server and seed binaries
         run: cargo build --release -p patient-adt-server
 
-      - name: Build and sign Tauri v2 client updater bundles
+      - name: Download official PostgreSQL 16 Windows installer and build all-in-one server setup
+        shell: pwsh
+        env:
+          APP_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          # Resolve latest official EnterpriseDB PostgreSQL 16 x64 Windows installer (with verified fallback).
+          $pgUrl = "https://get.enterprisedb.com/postgresql/postgresql-16.16-4-windows-x64.exe"
+          try {
+            $page = Invoke-WebRequest -Uri "https://www.enterprisedb.com/downloads/postgres-postgresql-downloads" -UseBasicParsing -TimeoutSec 20
+            $matches = [regex]::Matches($page.Content, 'https://get\.enterprisedb\.com/postgresql/postgresql-16\.[0-9]+-[0-9]+-windows-x64\.exe') |
+              ForEach-Object { $_.Value } | Sort-Object -Unique
+            if ($matches) {
+              $pgUrl = $matches[-1]
+            }
+          } catch {
+            Write-Warning "Could not scrape EDB download page; falling back to $pgUrl"
+          }
+
+          $pgFileName = Split-Path -Leaf $pgUrl
+          $pgOut = Join-Path $env:RUNNER_TEMP $pgFileName
+          Write-Host "Downloading $pgUrl -> $pgOut"
+          Invoke-WebRequest -Uri $pgUrl -OutFile $pgOut -TimeoutSec 300
+          $pgSize = (Get-Item $pgOut).Length
+          if ($pgSize -lt 100MB) {
+            throw "Downloaded PostgreSQL installer looks truncated ($pgSize bytes)."
+          }
+
+          $iscc = Get-Command ISCC.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+          if (-not $iscc -and (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) {
+            $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          }
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          }
+          if (-not (Test-Path $iscc)) {
+            throw "Inno Setup compiler (ISCC.exe) not found after installation."
+          }
+
+          $innoDir = Split-Path -Parent $iscc
+          $extraArgs = @("/DAppVersion=$env:APP_VERSION", "/DPgInstallerPath=$pgOut")
+          if (Test-Path (Join-Path $innoDir "Languages\Arabic.isl")) {
+            $extraArgs += "/DUseArabic"
+            Write-Host "Using Arabic.isl for Inno Setup wizard."
+          }
+
+          & $iscc @extraArgs "scripts\windows\server-installer.iss"
+          if ($LASTEXITCODE -ne 0) {
+            throw "Inno Setup failed with exit code $LASTEXITCODE."
+          }
+
+          $setupExe = "target\installer\patient-adt-server-setup.exe"
+          if (-not (Test-Path $setupExe)) {
+            throw "Expected server installer not found: $setupExe"
+          }
+          Write-Host "Built offline server installer: $setupExe ($((Get-Item $setupExe).Length) bytes)"
+
+      - name: Build and sign Tauri v2 client updater bundles (includes offline WebView2)
         uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -78,20 +137,21 @@ jobs:
           projectPath: apps/client
           tagName: ${{ steps.meta.outputs.tag }}
           releaseName: "patient-adt ${{ steps.meta.outputs.tag }}"
-          releaseBody: "Copy latest.json and the signed client updater bundles into UPDATES_DIR on the central server. Replace patient-adt-server.exe when the server version changes (see docs/RUNBOOK.md)."
+          releaseBody: "Run patient-adt-server-setup.exe once on the central Windows server (includes PostgreSQL offline), then run the client setup EXE on each reception PC (includes WebView2 offline). Copy latest.json and signed updater bundles into UPDATES_DIR for offline LAN updates. See docs/RUNBOOK.md."
           releaseDraft: true
           prerelease: false
           uploadUpdaterJson: true
           updaterJsonPreferNsis: true
           generateReleaseNotes: true
 
-      - name: Generate SHA-256 checksums and attach server assets to draft release
+      - name: Generate SHA-256 checksums and attach server installers and standalone assets
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.meta.outputs.tag }}
         run: |
           $assets = @(
+            "target/installer/patient-adt-server-setup.exe",
             "target/release/patient-adt-server.exe",
             "target/release/patient-adt-seed.exe",
             "scripts/windows/setup-server.ps1",

@@ -18,7 +18,8 @@ param(
     [string]$DbUser = "patient_adt",
     [int]$HttpPort = 8080,
     [int]$DiscoveryPort = 47821,
-    [string]$ServiceName = "patient-adt-server"
+    [string]$ServiceName = "patient-adt-server",
+    [switch]$PauseAtEnd
 )
 
 $ErrorActionPreference = "Stop"
@@ -70,7 +71,14 @@ foreach ($required in @($ServerExe, $SeedExe, $ServiceScript)) {
     }
 }
 
-# 1. Locate PostgreSQL (or install from an offline installer placed beside this script)
+foreach ($dirName in @("logs", "backups", "updates")) {
+    $p = Join-Path $InstallDir $dirName
+    if (-not (Test-Path $p)) {
+        New-Item -ItemType Directory -Path $p -Force | Out-Null
+    }
+}
+
+# 1. Locate PostgreSQL (or install silently from bundled offline installer)
 $PgBinDir = Find-PgBinDir
 $PgSuperPlain = $null
 
@@ -82,7 +90,7 @@ if (-not $PgBinDir) {
     if ($OfflineInstaller) {
         Write-Host "Found offline PostgreSQL installer: $($OfflineInstaller.Name)"
         $PgSuperPlain = New-RandomSecret -Length 24
-        Write-Host "Installing PostgreSQL silently (this may take a few minutes)..."
+        Write-Host "Installing PostgreSQL silently (this may take 1-3 minutes, no internet required)..."
         $pgArgs = @(
             "--mode", "unattended",
             "--unattendedmodeui", "none",
@@ -101,8 +109,9 @@ if (-not $PgBinDir) {
         throw @"
 PostgreSQL was not found on this computer.
 Choose one of the following:
-  1) Offline setup: place the official Windows installer (postgresql-*.exe) in '$InstallDir' and re-run this script.
-  2) Manual setup: install PostgreSQL 16+ first, then re-run this script.
+  1) All-in-one offline install: run patient-adt-server-setup.exe.
+  2) Manual offline install: place postgresql-*.exe in '$InstallDir' and re-run this script.
+  3) Existing PostgreSQL: install PostgreSQL 16+ first, then re-run this script.
 "@
     }
 }
@@ -110,14 +119,6 @@ Choose one of the following:
 $PsqlExe = Join-Path $PgBinDir "psql.exe"
 $PgDumpExe = Join-Path $PgBinDir "pg_dump.exe"
 Write-Host "Using PostgreSQL tools from: $PgBinDir"
-
-# Ensure PostgreSQL directories exist on disk
-foreach ($dirName in @("logs", "backups", "updates")) {
-    $p = Join-Path $InstallDir $dirName
-    if (-not (Test-Path $p)) {
-        New-Item -ItemType Directory -Path $p -Force | Out-Null
-    }
-}
 
 $GeneratedAdminPassword = $null
 
@@ -137,13 +138,24 @@ if (Test-Path $EnvFile) {
     $DbPassword = New-RandomSecret -Length 28
     $GeneratedAdminPassword = New-RandomSecret -Length 16
 
-    Write-Host "Configuring PostgreSQL role '$DbUser' and database '$DbName'..."
+    Write-Host "Waiting for PostgreSQL to accept connections..."
     $env:PGPASSWORD = $PgSuperPlain
     try {
-        $roleExists = & $PsqlExe -h $PgHost -p $PgPort -U $PgSuperUser -d postgres -tAc "SELECT 1 FROM pg_roles WHERE rolname = '$DbUser';"
-        if ($LASTEXITCODE -ne 0) {
-            throw "Could not connect to PostgreSQL as '$PgSuperUser'. Verify the password and that the PostgreSQL service is running."
+        $ready = $false
+        for ($i = 0; $i -lt 30; $i++) {
+            & $PsqlExe -h $PgHost -p $PgPort -U $PgSuperUser -d postgres -tAc "SELECT 1;" *> $null
+            if ($LASTEXITCODE -eq 0) {
+                $ready = $true
+                break
+            }
+            Start-Sleep -Seconds 1
         }
+        if (-not $ready) {
+            throw "Could not connect to PostgreSQL as '$PgSuperUser' on ${PgHost}:${PgPort}. Verify the password and that the PostgreSQL service is running."
+        }
+
+        Write-Host "Configuring PostgreSQL role '$DbUser' and database '$DbName'..."
+        $roleExists = & $PsqlExe -h $PgHost -p $PgPort -U $PgSuperUser -d postgres -tAc "SELECT 1 FROM pg_roles WHERE rolname = '$DbUser';"
         if (($roleExists | Out-String).Trim() -eq "1") {
             & $PsqlExe -h $PgHost -p $PgPort -U $PgSuperUser -d postgres -v ON_ERROR_STOP=1 -c "ALTER ROLE $DbUser WITH LOGIN PASSWORD '$DbPassword';" | Out-Null
         } else {
@@ -186,7 +198,7 @@ if (Test-Path $EnvFile) {
     Write-Host "Created '$EnvFile'."
 }
 
-# 2. Run idempotent migrations & initial seed (safe to re-run)
+# 2. Run idempotent migrations & initial seed (safe to re-run on upgrades)
 Write-Host "Running patient-adt-seed.exe..."
 Push-Location $InstallDir
 try {
@@ -244,3 +256,8 @@ if ($GeneratedAdminPassword) {
     Write-Host "  Password: $GeneratedAdminPassword"
 }
 Write-Host "============================================================"
+
+if ($PauseAtEnd) {
+    Write-Host ""
+    [void](Read-Host -Prompt "Press Enter to close this window")
+}
