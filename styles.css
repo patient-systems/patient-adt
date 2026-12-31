@@ -125,6 +125,10 @@ a {
   outline-offset: 3px;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 .tabular {
   font-variant-numeric: tabular-nums;
 }
@@ -420,11 +424,12 @@ a {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 7px;
-  overflow: hidden;
+  overflow-x: auto;
 }
 
 .preview-table {
   inline-size: 100%;
+  min-inline-size: 360px;
   border-collapse: collapse;
   font-size: 12.5px;
 }
@@ -552,13 +557,14 @@ a {
 .download-panel p {
   margin: 0;
   color: var(--ink-secondary);
-  max-inline-size: 46ch;
+  max-inline-size: none;
 }
 
 .download-meta {
+  margin-block-start: auto;
   font-size: 13.5px;
   color: var(--ink-secondary);
-  padding-block-start: 6px;
+  padding-block-start: 10px;
   border-block-start: 1px solid var(--line);
 }
 
@@ -567,8 +573,7 @@ a {
   flex-wrap: wrap;
   align-items: center;
   gap: 14px 18px;
-  margin-block-start: auto;
-  padding-block-start: 10px;
+  padding-block-start: 8px;
 }
 
 /* Sequential Setup Steps */
@@ -583,11 +588,15 @@ a {
 
 .steps-list li {
   display: grid;
-  grid-template-columns: 52px 1fr;
+  grid-template-columns: 44px minmax(0, 1fr);
   gap: 20px;
   padding-block: 26px;
   border-block-end: 1px solid var(--line);
   align-items: start;
+}
+
+.steps-list li > div {
+  min-inline-size: 0;
 }
 
 .step-num {
@@ -777,17 +786,6 @@ a {
   color: var(--teal-hover);
 }
 
-.cmd-block {
-  margin: 12px 0 0;
-  padding: 12px 14px;
-  background: var(--ink);
-  color: #f8fafc;
-  border-radius: 7px;
-  font-size: 13px;
-  line-height: 1.5;
-  overflow-x: auto;
-  text-align: start;
-}
 
 .notes-block {
   margin-block-start: 36px;
@@ -829,7 +827,8 @@ a {
   background: var(--surface-tint);
   padding: 1px 5px;
   border-radius: 4px;
-  font-size: 0.9em;
+  font-size: 0.88em;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   direction: ltr;
   unicode-bidi: isolate;
 }
