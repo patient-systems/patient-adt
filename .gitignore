@@ -1,0 +1,34 @@
+# Rust
+target/
+**/*.rs.bk
+
+# Node / Frontend
+node_modules/
+apps/client/dist/
+apps/client/src-tauri/gen/schemas/
+
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+*.key
+*.pem
+*.tauri-key
+
+# Runtime Artifacts
+logs/
+*.log
+updates/
+backups/
+*.dump
+*.sql.gz
+*.bak
+
+# OS / Editors
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo

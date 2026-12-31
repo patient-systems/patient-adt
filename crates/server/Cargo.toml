@@ -1,0 +1,40 @@
+[package]
+name = "patient-adt-server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "patient-adt-server"
+path = "src/main.rs"
+
+[[bin]]
+name = "patient-adt-seed"
+path = "src/bin/seed.rs"
+
+[dependencies]
+patient-adt-shared.workspace = true
+tokio.workspace = true
+axum.workspace = true
+tower-http.workspace = true
+sqlx.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+time.workspace = true
+semver.workspace = true
+url.workspace = true
+argon2.workspace = true
+sha2.workspace = true
+hex.workspace = true
+getrandom.workspace = true
+thiserror.workspace = true
+dotenvy.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+tracing-appender.workspace = true
+hostname.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-service.workspace = true

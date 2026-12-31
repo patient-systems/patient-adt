@@ -1,0 +1,162 @@
+/* Dual-mode Arabic RTL print stylesheet:
+ * - Default: A4 / A5 formal hospital admission ticket
+ * - Optional: 80mm thermal receipt ticket (`data-print-mode="thermal_80mm"`)
+ */
+
+@media print {
+  @page {
+    margin: 8mm;
+  }
+
+  html,
+  body,
+  #root {
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    direction: rtl;
+  }
+
+  .no-print,
+  .app-shell,
+  .modal-backdrop,
+  .toast {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .ticket-a4 {
+    inline-size: 100%;
+    max-inline-size: 148mm;
+    margin-inline: auto;
+    border: 1.5px solid #0f172a;
+    border-radius: 6px;
+    padding: 14px 18px;
+    color: #000000;
+    font-size: 12.5px;
+    line-height: 1.55;
+  }
+
+  .ticket-header {
+    text-align: center;
+    border-block-end: 2px solid #0f172a;
+    padding-block-end: 10px;
+    margin-block-end: 12px;
+  }
+
+  .ticket-hospital {
+    font-size: 17px;
+    font-weight: 700;
+    margin: 0;
+  }
+
+  .ticket-app-name {
+    font-size: 13px;
+    font-weight: 600;
+    margin: 2px 0 0;
+  }
+
+  .ticket-badge-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: #f1f5f9;
+    border: 1px solid #cbd5e1;
+    border-radius: 4px;
+    padding: 8px 12px;
+    margin-block-end: 12px;
+    font-weight: 700;
+  }
+
+  .ticket-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px 14px;
+    margin-block-end: 12px;
+  }
+
+  .ticket-field {
+    border-block-end: 1px dashed #cbd5e1;
+    padding-block-end: 4px;
+  }
+
+  .ticket-field.full {
+    grid-column: span 2;
+  }
+
+  .ticket-field-label {
+    font-size: 11px;
+    color: #475569;
+  }
+
+  .ticket-field-value {
+    font-weight: 700;
+    font-size: 13px;
+  }
+
+  .ticket-footer {
+    display: flex;
+    justify-content: space-between;
+    margin-block-start: 16px;
+    padding-block-start: 10px;
+    border-block-start: 1px solid #0f172a;
+    font-size: 11px;
+  }
+
+  /* 80mm thermal receipt mode */
+  .ticket-thermal {
+    inline-size: 74mm;
+    margin-inline: auto;
+    padding: 4px 2px;
+    font-size: 11.5px;
+    line-height: 1.4;
+    color: #000000;
+  }
+
+  .ticket-thermal .ticket-header {
+    border-block-end: 1px dashed #000000;
+    padding-block-end: 6px;
+    margin-block-end: 8px;
+  }
+
+  .ticket-thermal .ticket-hospital {
+    font-size: 14px;
+  }
+
+  .ticket-thermal .ticket-app-name {
+    font-size: 11px;
+  }
+
+  .ticket-thermal-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+    padding-block: 2px;
+    border-block-end: 1px dotted #94a3b8;
+  }
+
+  .ticket-thermal-row strong {
+    text-align: end;
+  }
+
+  .ticket-thermal-number {
+    text-align: center;
+    font-size: 16px;
+    font-weight: 700;
+    border: 1px solid #000000;
+    padding-block: 4px;
+    margin-block: 6px;
+  }
+
+  .ticket-thermal-footer {
+    text-align: center;
+    margin-block-start: 10px;
+    padding-block-start: 6px;
+    border-block-start: 1px dashed #000000;
+    font-size: 10.5px;
+  }
+}

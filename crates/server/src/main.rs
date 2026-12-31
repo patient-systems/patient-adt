@@ -1,0 +1,153 @@
+mod app;
+mod backup;
+mod config;
+mod discovery;
+mod error;
+mod handlers;
+mod logging;
+mod middleware;
+mod repositories;
+mod service;
+mod services;
+mod state;
+
+use std::net::SocketAddr;
+use std::time::Duration;
+
+use sqlx::postgres::PgPoolOptions;
+use tokio::sync::watch;
+
+use crate::config::Config;
+use crate::repositories::{auth_repo, settings_repo};
+use crate::state::AppState;
+
+fn main() -> Result<(), String> {
+    let args: Vec<String> = std::env::args().collect();
+    let is_service_mode = args.iter().any(|a| a == "--service");
+
+    let config = Config::from_env()?;
+    let _log_guard = logging::init_logging(&config.logs_dir, !is_service_mode)?;
+
+    let config_for_service = config.clone();
+    if service::maybe_run_windows_service(is_service_mode, move |shutdown_rx| {
+        run_tokio_server(config_for_service, shutdown_rx)
+    })? {
+        return Ok(());
+    }
+
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| format!("Failed to build Tokio runtime: {e}"))?;
+
+    rt.block_on(async move {
+        let signal_tx = shutdown_tx.clone();
+        tokio::spawn(async move {
+            service::wait_for_console_shutdown().await;
+            tracing::info!(
+                "Shutdown signal received; draining in-flight requests and DB connections"
+            );
+            let _ = signal_tx.send(true);
+        });
+
+        run_server_async(config, shutdown_rx).await
+    })
+}
+
+#[allow(dead_code)]
+fn run_tokio_server(config: Config, shutdown_rx: watch::Receiver<bool>) -> Result<(), String> {
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| format!("Failed to build Tokio runtime: {e}"))?;
+
+    rt.block_on(run_server_async(config, shutdown_rx))
+}
+
+async fn run_server_async(
+    config: Config,
+    mut shutdown_rx: watch::Receiver<bool>,
+) -> Result<(), String> {
+    tracing::info!(
+        version = env!("CARGO_PKG_VERSION"),
+        server_name = %config.server_display_name,
+        bind = %config.bind_addr,
+        port = config.port,
+        "Starting patient-adt-server"
+    );
+
+    let pool = PgPoolOptions::new()
+        .max_connections(20)
+        .acquire_timeout(Duration::from_secs(10))
+        .after_connect(|conn, _meta| {
+            Box::pin(async move {
+                // Guarantee UTC timezone for every session.
+                sqlx::query("SET TIME ZONE 'UTC'").execute(conn).await?;
+                Ok(())
+            })
+        })
+        .connect(&config.database_url)
+        .await
+        .map_err(|e| format!("Failed to connect to PostgreSQL: {e}"))?;
+
+    // Run embedded migrations safely on startup so upgrades never lose data.
+    sqlx::migrate!("./migrations")
+        .run(&pool)
+        .await
+        .map_err(|e| format!("Failed to run database migrations: {e}"))?;
+    tracing::info!("Database migrations are up to date");
+
+    // Clean expired sessions on boot.
+    if let Ok(removed) = auth_repo::delete_expired_sessions(&pool).await
+        && removed > 0
+    {
+        tracing::info!(removed, "Purged expired sessions");
+    }
+
+    let initial_hospital_name = settings_repo::get_settings(&pool)
+        .await
+        .map(|s| s.hospital_name)
+        .unwrap_or_else(|_| "المستشفى العام".to_string());
+
+    let state = AppState::new(pool.clone(), config.clone(), initial_hospital_name);
+
+    // Spawn background UDP LAN discovery and daily pg_dump backup scheduler.
+    let discovery_handle = tokio::spawn(discovery::run_discovery_loop(
+        state.clone(),
+        shutdown_rx.clone(),
+    ));
+    let backup_handle = tokio::spawn(backup::run_backup_scheduler(
+        state.clone(),
+        shutdown_rx.clone(),
+    ));
+
+    let addr = SocketAddr::new(config.bind_addr, config.port);
+    let listener = tokio::net::TcpListener::bind(addr)
+        .await
+        .map_err(|e| format!("Failed to bind HTTP listener on {addr}: {e}"))?;
+
+    tracing::info!(%addr, "HTTP API listening");
+
+    let router = app::build_router(state);
+    let serve_res = axum::serve(listener, router)
+        .with_graceful_shutdown(async move {
+            while !*shutdown_rx.borrow() {
+                if shutdown_rx.changed().await.is_err() {
+                    break;
+                }
+            }
+        })
+        .await
+        .map_err(|e| format!("HTTP server error: {e}"));
+
+    let _ = discovery_handle.await;
+    let _ = backup_handle.await;
+
+    // Drain and close PostgreSQL pool cleanly.
+    pool.close().await;
+    tracing::info!("patient-adt-server stopped cleanly");
+
+    serve_res
+}
