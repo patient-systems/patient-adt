@@ -136,10 +136,39 @@
 
 
   function initPreviewTabs() {
+    const previewEl = document.querySelector(".app-preview");
     const tablist = document.querySelector(".preview-tabs");
     const indicator = document.querySelector(".preview-tab-indicator");
+    const progressEl = document.querySelector(".preview-tab-progress");
     const tabs = Array.from(document.querySelectorAll("[data-preview-tab]"));
-    if (tabs.length === 0) return;
+    if (!previewEl || tabs.length === 0) return;
+
+    const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let currentIndex = Math.max(0, tabs.findIndex((t) => t.classList.contains("active")));
+    let isManual = reduceMotion;
+    let isHovered = false;
+    let isFocused = false;
+    let isVisible = true;
+
+    function syncCycleState() {
+      previewEl.classList.toggle("is-manual", isManual);
+      previewEl.classList.toggle("is-cycling", !isManual);
+      previewEl.classList.toggle("is-paused", !isManual && (isHovered || isFocused || !isVisible));
+    }
+
+    function restartProgress() {
+      if (!progressEl || isManual) return;
+      previewEl.classList.remove("is-cycling");
+      void progressEl.offsetWidth;
+      previewEl.classList.add("is-cycling");
+      syncCycleState();
+    }
+
+    function stopAutoCycle() {
+      if (isManual) return;
+      isManual = true;
+      syncCycleState();
+    }
 
     function moveIndicator(activeTab) {
       if (!tablist || !indicator) return;
@@ -151,7 +180,9 @@
       indicator.style.transform = `translateX(${-inlineStartOffset}px)`;
     }
 
-    function activate(targetTab, focusTab) {
+    function activate(targetTab, focusTab, fromAuto) {
+      if (!fromAuto) stopAutoCycle();
+      currentIndex = tabs.indexOf(targetTab);
       for (const tab of tabs) {
         const isActive = tab === targetTab;
         const panelId = tab.getAttribute("aria-controls");
@@ -170,21 +201,60 @@
         }
       }
       moveIndicator(targetTab);
+      if (fromAuto) restartProgress();
       if (focusTab) targetTab.focus();
     }
 
-    const initialTab = tabs.find((t) => t.classList.contains("active")) || tabs[0];
+    const initialTab = tabs[currentIndex];
     if (document.fonts && document.fonts.ready) {
       document.fonts.ready.then(() => moveIndicator(initialTab));
     }
     requestAnimationFrame(() => moveIndicator(initialTab));
-    window.addEventListener("resize", () => {
-      const current = tabs.find((t) => t.classList.contains("active")) || tabs[0];
-      moveIndicator(current);
+    window.addEventListener("resize", () => moveIndicator(tabs[currentIndex]));
+
+    // Advance automatically when the active progress bar finishes sweeping.
+    if (progressEl) {
+      progressEl.addEventListener("animationend", (event) => {
+        if (event.animationName !== "previewProgress" || isManual) return;
+        const nextIndex = (currentIndex + 1) % tabs.length;
+        activate(tabs[nextIndex], false, true);
+      });
+    }
+
+    // Pause while the user hovers over or focuses inside the preview window.
+    previewEl.addEventListener("mouseenter", () => {
+      isHovered = true;
+      syncCycleState();
+    });
+    previewEl.addEventListener("mouseleave", () => {
+      isHovered = false;
+      syncCycleState();
+    });
+    previewEl.addEventListener("focusin", () => {
+      isFocused = true;
+      syncCycleState();
+    });
+    previewEl.addEventListener("focusout", (event) => {
+      if (!previewEl.contains(event.relatedTarget)) {
+        isFocused = false;
+        syncCycleState();
+      }
     });
 
+    // Pause when scrolled out of view so it never cycles off-screen.
+    if ("IntersectionObserver" in window) {
+      const observer = new IntersectionObserver(
+        (entries) => {
+          isVisible = entries.some((entry) => entry.isIntersecting);
+          syncCycleState();
+        },
+        { threshold: 0.25 },
+      );
+      observer.observe(previewEl);
+    }
+
     tabs.forEach((tab, index) => {
-      tab.addEventListener("click", () => activate(tab, false));
+      tab.addEventListener("click", () => activate(tab, false, false));
       tab.addEventListener("keydown", (event) => {
         // RTL keyboard convention: ArrowLeft advances forward, ArrowRight goes back.
         let nextIndex = -1;
@@ -199,10 +269,55 @@
         }
         if (nextIndex >= 0) {
           event.preventDefault();
-          activate(tabs[nextIndex], true);
+          activate(tabs[nextIndex], true, false);
         }
       });
     });
+
+    // Real interactive filter & search inside Tab 1 (sample records only).
+    const searchInput = document.getElementById("preview-search-input");
+    const filterButtons = Array.from(document.querySelectorAll("[data-preview-filter]"));
+    const tableBody = document.getElementById("preview-table-body");
+    const emptyRow = document.getElementById("preview-empty-row");
+    const dataRows = tableBody
+      ? Array.from(tableBody.querySelectorAll("tr[data-status]"))
+      : [];
+    let activeFilter = "all";
+
+    function applyPreviewFilter() {
+      const query = searchInput ? searchInput.value.trim().toLowerCase() : "";
+      let visibleCount = 0;
+      for (const row of dataRows) {
+        const matchesStatus = activeFilter === "all" || row.dataset.status === activeFilter;
+        const matchesQuery = !query || (row.textContent || "").toLowerCase().includes(query);
+        const show = matchesStatus && matchesQuery;
+        row.hidden = !show;
+        if (show) visibleCount += 1;
+      }
+      if (emptyRow) emptyRow.hidden = visibleCount > 0;
+    }
+
+    filterButtons.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        stopAutoCycle();
+        activeFilter = btn.dataset.previewFilter || "all";
+        for (const other of filterButtons) {
+          const isCurrent = other === btn;
+          other.classList.toggle("active", isCurrent);
+          other.setAttribute("aria-pressed", isCurrent ? "true" : "false");
+        }
+        applyPreviewFilter();
+      });
+    });
+
+    if (searchInput) {
+      searchInput.addEventListener("input", () => {
+        stopAutoCycle();
+        applyPreviewFilter();
+      });
+    }
+
+    syncCycleState();
   }
 
   initPreviewTabs();

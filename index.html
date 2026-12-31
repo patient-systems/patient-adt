@@ -15,7 +15,7 @@
     />
     <meta property="og:image" content="./assets/app-icon.png" />
     <link rel="icon" type="image/png" href="./assets/favicon.png" />
-    <link rel="stylesheet" href="./styles.css?v=4" />
+    <link rel="stylesheet" href="./styles.css?v=5" />
   </head>
   <body>
     <a class="skip-link" href="#main">الانتقال إلى المحتوى</a>
@@ -73,6 +73,7 @@
               <div class="preview-brand">
                 <img src="./assets/favicon.png" alt="" width="20" height="20" />
                 <span>دخول وخروج المرضى</span>
+                <span class="preview-demo-tag">بيانات توضيحية</span>
               </div>
               <div class="preview-shortcuts" aria-hidden="true">
                 <span><kbd>F1</kbd> للحفظ</span>
@@ -81,7 +82,9 @@
             </div>
 
             <div class="preview-tabs" role="tablist" aria-label="تبويبات المعاينة">
-              <span class="preview-tab-indicator" aria-hidden="true"></span>
+              <span class="preview-tab-indicator" aria-hidden="true">
+                <span class="preview-tab-progress"></span>
+              </span>
               <button
                 type="button"
                 role="tab"
@@ -142,12 +145,19 @@
                   </div>
                 </div>
 
-                <div class="preview-toolbar" aria-hidden="true">
-                  <span class="preview-search">ابحث بالاسم أو الرقم القومي أو الهاتف...</span>
-                  <div class="preview-chips">
-                    <span class="pchip active">الكل</span>
-                    <span class="pchip">مقيم</span>
-                    <span class="pchip">خروج</span>
+                <div class="preview-toolbar">
+                  <input
+                    type="search"
+                    id="preview-search-input"
+                    class="preview-search"
+                    placeholder="ابحث بالاسم أو رقم الدخول أو القسم..."
+                    aria-label="بحث في البيانات التوضيحية"
+                    autocomplete="off"
+                  />
+                  <div class="preview-chips" role="group" aria-label="تصفية حسب الحالة">
+                    <button type="button" class="pchip pchip-btn active" data-preview-filter="all" aria-pressed="true">الكل</button>
+                    <button type="button" class="pchip pchip-btn" data-preview-filter="in" aria-pressed="false">مقيم</button>
+                    <button type="button" class="pchip pchip-btn" data-preview-filter="out" aria-pressed="false">خروج</button>
                   </div>
                 </div>
 
@@ -161,20 +171,20 @@
                         <th>الحالة</th>
                       </tr>
                     </thead>
-                    <tbody>
-                      <tr>
+                    <tbody id="preview-table-body">
+                      <tr data-status="in">
                         <td class="tabular cell-id">2026000142</td>
                         <td class="cell-name">أحمد محمود علي</td>
                         <td class="cell-dept">الطوارئ</td>
                         <td class="cell-status"><span class="pill pill-in">مقيم</span></td>
                       </tr>
-                      <tr>
+                      <tr data-status="in">
                         <td class="tabular cell-id">2026000141</td>
                         <td class="cell-name">سارة حسن إبراهيم</td>
                         <td class="cell-dept">الباطنة العامة</td>
                         <td class="cell-status"><span class="pill pill-in">مقيم</span></td>
                       </tr>
-                      <tr>
+                      <tr data-status="out">
                         <td class="tabular cell-id">2026000140</td>
                         <td class="cell-name">محمد سعيد كامل</td>
                         <td class="cell-dept">الجراحة العامة</td>
@@ -182,6 +192,9 @@
                       </tr>
                     </tbody>
                   </table>
+                  <p class="preview-empty" id="preview-empty-row" hidden>
+                    لا توجد نتائج مطابقة في البيانات التوضيحية.
+                  </p>
                 </div>
               </div>
 
@@ -297,7 +310,7 @@
                     </div>
                     <div class="preview-diag">
                       <span>إصدار الخادم</span>
-                      <strong class="tabular" dir="ltr">v0.1.0</strong>
+                      <strong class="tabular"><bdi dir="ltr">v0.1.0</bdi></strong>
                     </div>
                   </div>
                 </div>
@@ -311,9 +324,6 @@
               </span>
               <span class="tabular">وضع الطباعة: A4 / A5</span>
             </div>
-            <figcaption class="preview-caption">
-              معاينة تفاعلية ببيانات افتراضية — بدّل بين التبويبات الثلاثة لاستعراض الشاشات.
-            </figcaption>
           </figure>
         </div>
       </section>
@@ -577,6 +587,6 @@
       </div>
     </footer>
 
-    <script src="./app.js?v=4" defer></script>
+    <script src="./app.js?v=5" defer></script>
   </body>
 </html>
