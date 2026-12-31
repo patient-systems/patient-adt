@@ -168,7 +168,7 @@
                 تلقائيًا داخل الشبكة المحلية ويدعم التحديثات الموقّعة دون إنترنت.
               </p>
               <div class="download-meta" id="client-meta">
-                حزمة التثبيت: EXE عربي موقّع (Windows 10/11 64-bit)
+                حزمة التثبيت: EXE عربي موقّع يتضمن WebView2 للعمل دون إنترنت (Windows 10/11 64-bit)
               </div>
               <div class="download-actions">
                 <a
@@ -194,12 +194,12 @@
             <article class="download-panel download-panel-server">
               <h3>الخادم المركزي</h3>
               <p>
-                حمّل ملفات الخادم الأربعة معًا في مجلد واحد على جهاز واحد في الشبكة،
-                ثم شغّل <code>setup-server.ps1</code> بصلاحيات Administrator لإعداد
-                قاعدة البيانات وملف الإعدادات وخدمة Windows تلقائيًا.
+                مثبّت موحّد يعمل دون إنترنت بالكامل: يضم الخادم المركزي وأداة التهيئة
+                ومثبّت PostgreSQL الرسمي، ويتولى إعداد قاعدة البيانات وخدمة Windows
+                تلقائيًا بنقرة مزدوجة.
               </p>
               <div class="download-meta" id="server-meta">
-                يتطلب PostgreSQL (16 أو أحدث) — أو وضع مثبّته بجانب الملفات للتثبيت دون إنترنت
+                حزمة موحّدة: <code>patient-adt-server-setup.exe</code> (مع ملفات منفصلة للترقية السريعة أدناه)
               </div>
               <div class="download-actions">
                 <a
@@ -242,14 +242,12 @@
             <li>
               <span class="step-num tabular" aria-hidden="true">1</span>
               <div>
-                <h3>إعداد الجهاز المركزي</h3>
+                <h3>تشغيل مثبّت الخادم على الجهاز المركزي</h3>
                 <p>
-                  ضع ملفات الخادم الأربعة (<code>patient-adt-server.exe</code>،
-                  <code>patient-adt-seed.exe</code>، <code>setup-server.ps1</code>،
-                  و<code>install-server-service.ps1</code>) في مجلد واحد مثل
-                  <code>C:\patient-adt-server\</code>، وضع بجانبها مثبّت
-                  PostgreSQL الرسمي إذا كان الجهاز دون إنترنت. ثم افتح PowerShell
-                  بصلاحيات Administrator داخل المجلد ونفّذ:
+                  شغّل <code>patient-adt-server-setup.exe</code> بنقرة مزدوجة (بصلاحيات
+                  Administrator). يثبّت المعالج ملفات الخادم وPostgreSQL دون إنترنت،
+                  وينشئ قاعدة البيانات وملف الإعدادات ويسجّل خدمة Windows تلقائيًا.
+                  وللترقية السريعة أو البيئات المدارة، يتوفر أيضًا السكريبت المنفصل:
                 </p>
                 <pre class="cmd-block" dir="ltr"><code>powershell -ExecutionPolicy Bypass -File .\setup-server.ps1</code></pre>
               </div>
@@ -290,11 +288,11 @@
                 </dd>
               </div>
               <div>
-                <dt>العمل دون إنترنت (Offline)</dt>
+                <dt>العمل دون إنترنت (Offline بالكامل)</dt>
                 <dd>
-                  تطبيق العميل والخطوط العربية والخادم والتحديثات المحلية تعمل دون
-                  إنترنت بالكامل. على أجهزة Windows 10 القديمة جدًا دون Edge
-                  WebView2 قد يلزم اتصال إنترنت مرة واحدة وقت التثبيت الأول.
+                  مثبّت العميل يتضمن Edge WebView2 والخطوط العربية، ومثبّت الخادم
+                  يتضمن PostgreSQL الرسمي. التثبيت والتشغيل والتحديثات داخل الشبكة
+                  المحلية لا تتطلب أي اتصال بالإنترنت.
                 </dd>
               </div>
               <div>

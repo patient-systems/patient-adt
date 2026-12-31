@@ -78,6 +78,10 @@
         clientAlt.hidden = false;
       }
 
+      const serverSetupExe = findAsset(
+        assets,
+        (n) => /^patient-adt-server-setup\.exe$/i.test(n),
+      );
       const serverNames = [
         "patient-adt-server.exe",
         "patient-adt-seed.exe",
@@ -90,7 +94,13 @@
         .filter(Boolean);
       const checksums = findAsset(assets, (n) => /SHA256SUMS\.txt$/i.test(n));
 
-      if (serverBtn) {
+      if (serverSetupExe && serverBtn) {
+        serverBtn.href = serverSetupExe.browser_download_url;
+        serverBtn.textContent = `تحميل مثبّت الخادم الكامل (${formatSize(serverSetupExe.size)})`;
+        if (serverMeta) {
+          serverMeta.textContent = `الملف: ${serverSetupExe.name} (يتضمن PostgreSQL دون إنترنت)`;
+        }
+      } else if (serverBtn) {
         serverBtn.href = release.html_url || RELEASES_URL;
         serverBtn.textContent =
           serverAssets.length > 0
