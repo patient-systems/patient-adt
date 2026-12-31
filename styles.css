@@ -361,6 +361,7 @@ a {
 }
 
 .preview-tabs {
+  position: relative;
   display: flex;
   gap: 4px;
   padding-block-start: 8px;
@@ -370,31 +371,47 @@ a {
   font-size: 12px;
 }
 
+.preview-tab-indicator {
+  position: absolute;
+  inset-block-end: -1px;
+  inset-inline-start: 0;
+  block-size: 2.5px;
+  inline-size: 0;
+  background: var(--teal);
+  border-radius: 2px 2px 0 0;
+  transform: translateX(0);
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), inline-size 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+  z-index: 2;
+}
+
 .preview-tab {
-  padding: 7px 13px;
+  position: relative;
+  padding: 8px 14px;
   border: 1px solid transparent;
   border-block-end: none;
   border-start-start-radius: 6px;
   border-start-end-radius: 6px;
   background: transparent;
   font-family: inherit;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 500;
   color: var(--ink-secondary);
   cursor: pointer;
-  transition: background 140ms ease, color 140ms ease;
+  white-space: nowrap;
+  transition: background 180ms ease, color 180ms ease;
 }
 
-.preview-tab:hover {
-  background: rgba(255, 255, 255, 0.55);
-  color: var(--ink);
+.preview-tab:hover:not(.active) {
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--teal-hover);
 }
 
 .preview-tab.active {
   background: var(--canvas);
   border-color: var(--line);
   margin-block-end: -1px;
-  padding-block-end: 8px;
+  padding-block-end: 9px;
   color: var(--teal-hover);
   font-weight: 700;
 }
@@ -762,10 +779,6 @@ a {
     display: none;
   }
 
-  .preview-stats {
-    grid-template-columns: 1fr;
-  }
-
   .download-panel {
     padding: 22px 20px;
   }
@@ -856,7 +869,7 @@ a {
 @keyframes previewPanelIn {
   from {
     opacity: 0;
-    transform: translateY(4px);
+    transform: translateY(10px);
   }
   to {
     opacity: 1;
@@ -865,7 +878,16 @@ a {
 }
 
 .preview-panel {
-  animation: previewPanelIn 180ms ease;
+  animation: previewPanelIn 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.preview-caption {
+  padding: 8px 14px;
+  background: #f8fafc;
+  border-block-start: 1px solid var(--line);
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+  text-align: center;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1068,5 +1090,124 @@ a {
   }
   .preview-diag-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .preview-tab-indicator,
+  .preview-tab {
+    transition: none;
+  }
+}
+
+@media (max-width: 600px) {
+  .preview-tabs {
+    padding-inline: 8px;
+    gap: 2px;
+  }
+
+  .preview-tab {
+    flex: 1;
+    padding: 8px 6px;
+    font-size: 11.5px;
+    text-align: center;
+  }
+
+  .preview-body {
+    padding: 12px;
+    min-block-size: 0;
+  }
+
+  /* Compact 3-up KPI row on mobile instead of 3 tall stacked boxes */
+  .preview-stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .preview-stat {
+    padding: 8px 8px;
+    align-items: center;
+    text-align: center;
+  }
+
+  .preview-stat-label {
+    font-size: 10px;
+  }
+
+  .preview-stat strong {
+    font-size: 17px;
+  }
+
+  .preview-search {
+    display: none;
+  }
+
+  /* Transform 4-column table into clean 2-line stacked records on phones — ZERO horizontal scroll! */
+  .preview-table-wrap {
+    overflow-x: visible;
+    border: none;
+    background: transparent;
+  }
+
+  .preview-table {
+    min-inline-size: 0;
+    display: block;
+  }
+
+  .preview-table thead {
+    display: none;
+  }
+
+  .preview-table tbody {
+    display: grid;
+    gap: 8px;
+  }
+
+  .preview-table tr {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-areas:
+      "name status"
+      "dept id";
+    gap: 3px 10px;
+    padding: 10px 12px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    align-items: center;
+  }
+
+  .preview-table td {
+    padding: 0;
+    border: none;
+  }
+
+  .preview-table .cell-name {
+    grid-area: name;
+    font-weight: 700;
+    font-size: 12.5px;
+  }
+
+  .preview-table .cell-status {
+    grid-area: status;
+    justify-self: end;
+  }
+
+  .preview-table .cell-dept {
+    grid-area: dept;
+    font-size: 11px;
+    color: var(--ink-secondary);
+  }
+
+  .preview-table .cell-id {
+    grid-area: id;
+    justify-self: end;
+    font-size: 11px;
+    color: var(--ink-secondary);
+  }
+
+  .preview-caption {
+    font-size: 11px;
+    padding: 7px 10px;
   }
 }

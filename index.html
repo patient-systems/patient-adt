@@ -15,7 +15,7 @@
     />
     <meta property="og:image" content="./assets/app-icon.png" />
     <link rel="icon" type="image/png" href="./assets/favicon.png" />
-    <link rel="stylesheet" href="./styles.css?v=3" />
+    <link rel="stylesheet" href="./styles.css?v=4" />
   </head>
   <body>
     <a class="skip-link" href="#main">الانتقال إلى المحتوى</a>
@@ -81,6 +81,7 @@
             </div>
 
             <div class="preview-tabs" role="tablist" aria-label="تبويبات المعاينة">
+              <span class="preview-tab-indicator" aria-hidden="true"></span>
               <button
                 type="button"
                 role="tab"
@@ -162,22 +163,22 @@
                     </thead>
                     <tbody>
                       <tr>
-                        <td class="tabular">2026000142</td>
-                        <td>أحمد محمود علي</td>
-                        <td>الطوارئ</td>
-                        <td><span class="pill pill-in">مقيم</span></td>
+                        <td class="tabular cell-id">2026000142</td>
+                        <td class="cell-name">أحمد محمود علي</td>
+                        <td class="cell-dept">الطوارئ</td>
+                        <td class="cell-status"><span class="pill pill-in">مقيم</span></td>
                       </tr>
                       <tr>
-                        <td class="tabular">2026000141</td>
-                        <td>سارة حسن إبراهيم</td>
-                        <td>الباطنة العامة</td>
-                        <td><span class="pill pill-in">مقيم</span></td>
+                        <td class="tabular cell-id">2026000141</td>
+                        <td class="cell-name">سارة حسن إبراهيم</td>
+                        <td class="cell-dept">الباطنة العامة</td>
+                        <td class="cell-status"><span class="pill pill-in">مقيم</span></td>
                       </tr>
                       <tr>
-                        <td class="tabular">2026000140</td>
-                        <td>محمد سعيد كامل</td>
-                        <td>الجراحة العامة</td>
-                        <td><span class="pill pill-out">خروج</span></td>
+                        <td class="tabular cell-id">2026000140</td>
+                        <td class="cell-name">محمد سعيد كامل</td>
+                        <td class="cell-dept">الجراحة العامة</td>
+                        <td class="cell-status"><span class="pill pill-out">خروج</span></td>
                       </tr>
                     </tbody>
                   </table>
@@ -310,8 +311,8 @@
               </span>
               <span class="tabular">وضع الطباعة: A4 / A5</span>
             </div>
-            <figcaption class="sr-only">
-              معاينة تفاعلية ببيانات افتراضية لشاشات الواجهة الرئيسية والتسجيل وإدارة النظام.
+            <figcaption class="preview-caption">
+              معاينة تفاعلية ببيانات افتراضية — بدّل بين التبويبات الثلاثة لاستعراض الشاشات.
             </figcaption>
           </figure>
         </div>
@@ -576,6 +577,6 @@
       </div>
     </footer>
 
-    <script src="./app.js?v=3" defer></script>
+    <script src="./app.js?v=4" defer></script>
   </body>
 </html>

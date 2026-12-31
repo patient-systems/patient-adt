@@ -136,8 +136,20 @@
 
 
   function initPreviewTabs() {
+    const tablist = document.querySelector(".preview-tabs");
+    const indicator = document.querySelector(".preview-tab-indicator");
     const tabs = Array.from(document.querySelectorAll("[data-preview-tab]"));
     if (tabs.length === 0) return;
+
+    function moveIndicator(activeTab) {
+      if (!tablist || !indicator) return;
+      const listRect = tablist.getBoundingClientRect();
+      const tabRect = activeTab.getBoundingClientRect();
+      // Compute logical inline-start offset in RTL (distance from right edge of tablist).
+      const inlineStartOffset = listRect.right - tabRect.right;
+      indicator.style.inlineSize = `${tabRect.width}px`;
+      indicator.style.transform = `translateX(${-inlineStartOffset}px)`;
+    }
 
     function activate(targetTab, focusTab) {
       for (const tab of tabs) {
@@ -147,10 +159,29 @@
         tab.setAttribute("aria-selected", isActive ? "true" : "false");
         tab.classList.toggle("active", isActive);
         tab.tabIndex = isActive ? 0 : -1;
-        if (panel) panel.hidden = !isActive;
+        if (panel) {
+          panel.hidden = !isActive;
+          if (isActive) {
+            // Restart entrance animation cleanly on every switch.
+            panel.style.animation = "none";
+            void panel.offsetWidth;
+            panel.style.animation = "";
+          }
+        }
       }
+      moveIndicator(targetTab);
       if (focusTab) targetTab.focus();
     }
+
+    const initialTab = tabs.find((t) => t.classList.contains("active")) || tabs[0];
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(() => moveIndicator(initialTab));
+    }
+    requestAnimationFrame(() => moveIndicator(initialTab));
+    window.addEventListener("resize", () => {
+      const current = tabs.find((t) => t.classList.contains("active")) || tabs[0];
+      moveIndicator(current);
+    });
 
     tabs.forEach((tab, index) => {
       tab.addEventListener("click", () => activate(tab, false));
