@@ -134,5 +134,46 @@
     }
   }
 
+
+  function initPreviewTabs() {
+    const tabs = Array.from(document.querySelectorAll("[data-preview-tab]"));
+    if (tabs.length === 0) return;
+
+    function activate(targetTab, focusTab) {
+      for (const tab of tabs) {
+        const isActive = tab === targetTab;
+        const panelId = tab.getAttribute("aria-controls");
+        const panel = panelId ? document.getElementById(panelId) : null;
+        tab.setAttribute("aria-selected", isActive ? "true" : "false");
+        tab.classList.toggle("active", isActive);
+        tab.tabIndex = isActive ? 0 : -1;
+        if (panel) panel.hidden = !isActive;
+      }
+      if (focusTab) targetTab.focus();
+    }
+
+    tabs.forEach((tab, index) => {
+      tab.addEventListener("click", () => activate(tab, false));
+      tab.addEventListener("keydown", (event) => {
+        // RTL keyboard convention: ArrowLeft advances forward, ArrowRight goes back.
+        let nextIndex = -1;
+        if (event.key === "ArrowLeft") {
+          nextIndex = (index + 1) % tabs.length;
+        } else if (event.key === "ArrowRight") {
+          nextIndex = (index - 1 + tabs.length) % tabs.length;
+        } else if (event.key === "Home") {
+          nextIndex = 0;
+        } else if (event.key === "End") {
+          nextIndex = tabs.length - 1;
+        }
+        if (nextIndex >= 0) {
+          event.preventDefault();
+          activate(tabs[nextIndex], true);
+        }
+      });
+    });
+  }
+
+  initPreviewTabs();
   hydrateLatestRelease();
 })();

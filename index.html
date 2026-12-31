@@ -15,7 +15,7 @@
     />
     <meta property="og:image" content="./assets/app-icon.png" />
     <link rel="icon" type="image/png" href="./assets/favicon.png" />
-    <link rel="stylesheet" href="./styles.css" />
+    <link rel="stylesheet" href="./styles.css?v=3" />
   </head>
   <body>
     <a class="skip-link" href="#main">الانتقال إلى المحتوى</a>
@@ -67,7 +67,7 @@
 
           <figure
             class="app-preview"
-            aria-label="معاينة توضيحية لواجهة برنامج دخول وخروج المرضى"
+            aria-label="معاينة تفاعلية لواجهة برنامج دخول وخروج المرضى"
           >
             <div class="preview-titlebar">
               <div class="preview-brand">
@@ -80,71 +80,238 @@
               </div>
             </div>
 
-            <div class="preview-tabs" aria-hidden="true">
-              <span class="preview-tab active">الواجهة الرئيسية</span>
-              <span class="preview-tab">التسجيل</span>
-              <span class="preview-tab">إدارة النظام</span>
+            <div class="preview-tabs" role="tablist" aria-label="تبويبات المعاينة">
+              <button
+                type="button"
+                role="tab"
+                id="ptab-home"
+                aria-selected="true"
+                aria-controls="ppanel-home"
+                class="preview-tab active"
+                data-preview-tab="home"
+              >
+                الواجهة الرئيسية
+              </button>
+              <button
+                type="button"
+                role="tab"
+                id="ptab-register"
+                aria-selected="false"
+                aria-controls="ppanel-register"
+                tabindex="-1"
+                class="preview-tab"
+                data-preview-tab="register"
+              >
+                التسجيل
+              </button>
+              <button
+                type="button"
+                role="tab"
+                id="ptab-admin"
+                aria-selected="false"
+                aria-controls="ppanel-admin"
+                tabindex="-1"
+                class="preview-tab"
+                data-preview-tab="admin"
+              >
+                إدارة النظام
+              </button>
             </div>
 
             <div class="preview-body">
-              <div class="preview-stats" aria-hidden="true">
-                <div class="preview-stat">
-                  <span class="preview-stat-label">دخول اليوم</span>
-                  <strong class="tabular">18</strong>
+              <!-- Tab 1: Home -->
+              <div
+                role="tabpanel"
+                id="ppanel-home"
+                aria-labelledby="ptab-home"
+                class="preview-panel"
+              >
+                <div class="preview-stats">
+                  <div class="preview-stat">
+                    <span class="preview-stat-label">دخول اليوم</span>
+                    <strong class="tabular">18</strong>
+                  </div>
+                  <div class="preview-stat">
+                    <span class="preview-stat-label">مقيمون حاليًا</span>
+                    <strong class="tabular">42</strong>
+                  </div>
+                  <div class="preview-stat">
+                    <span class="preview-stat-label">خروج اليوم</span>
+                    <strong class="tabular">11</strong>
+                  </div>
                 </div>
-                <div class="preview-stat">
-                  <span class="preview-stat-label">مقيمون حاليًا</span>
-                  <strong class="tabular">42</strong>
+
+                <div class="preview-toolbar" aria-hidden="true">
+                  <span class="preview-search">ابحث بالاسم أو الرقم القومي أو الهاتف...</span>
+                  <div class="preview-chips">
+                    <span class="pchip active">الكل</span>
+                    <span class="pchip">مقيم</span>
+                    <span class="pchip">خروج</span>
+                  </div>
                 </div>
-                <div class="preview-stat">
-                  <span class="preview-stat-label">خروج اليوم</span>
-                  <strong class="tabular">11</strong>
+
+                <div class="preview-table-wrap">
+                  <table class="preview-table">
+                    <thead>
+                      <tr>
+                        <th>رقم الدخول</th>
+                        <th>المريض</th>
+                        <th>القسم</th>
+                        <th>الحالة</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td class="tabular">2026000142</td>
+                        <td>أحمد محمود علي</td>
+                        <td>الطوارئ</td>
+                        <td><span class="pill pill-in">مقيم</span></td>
+                      </tr>
+                      <tr>
+                        <td class="tabular">2026000141</td>
+                        <td>سارة حسن إبراهيم</td>
+                        <td>الباطنة العامة</td>
+                        <td><span class="pill pill-in">مقيم</span></td>
+                      </tr>
+                      <tr>
+                        <td class="tabular">2026000140</td>
+                        <td>محمد سعيد كامل</td>
+                        <td>الجراحة العامة</td>
+                        <td><span class="pill pill-out">خروج</span></td>
+                      </tr>
+                    </tbody>
+                  </table>
                 </div>
               </div>
 
-              <div class="preview-table-wrap">
-                <table class="preview-table">
-                  <thead>
-                    <tr>
-                      <th>رقم الدخول</th>
-                      <th>المريض</th>
-                      <th>القسم</th>
-                      <th>الحالة</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td class="tabular">2026000142</td>
-                      <td>أحمد محمود علي</td>
-                      <td>الطوارئ</td>
-                      <td><span class="pill pill-in">مقيم</span></td>
-                    </tr>
-                    <tr>
-                      <td class="tabular">2026000141</td>
-                      <td>سارة حسن إبراهيم</td>
-                      <td>الباطنة العامة</td>
-                      <td><span class="pill pill-in">مقيم</span></td>
-                    </tr>
-                    <tr>
-                      <td class="tabular">2026000140</td>
-                      <td>محمد سعيد كامل</td>
-                      <td>الجراحة العامة</td>
-                      <td><span class="pill pill-out">خروج</span></td>
-                    </tr>
-                  </tbody>
-                </table>
+              <!-- Tab 2: Registration -->
+              <div
+                role="tabpanel"
+                id="ppanel-register"
+                aria-labelledby="ptab-register"
+                class="preview-panel"
+                hidden
+              >
+                <div class="preview-card">
+                  <div class="preview-card-title">
+                    <span>بيانات المريض</span>
+                    <span class="pill pill-in">ملف جديد</span>
+                  </div>
+                  <div class="preview-form-grid">
+                    <div class="pfield pcol-4">
+                      <span class="pfield-label">الرقم الطبي</span>
+                      <span class="pfield-val muted">يُنشأ تلقائيًا</span>
+                    </div>
+                    <div class="pfield pcol-8">
+                      <span class="pfield-label">اسم المريض</span>
+                      <span class="pfield-val">محمود عبد الرحمن سالم</span>
+                    </div>
+                    <div class="pfield pcol-7">
+                      <span class="pfield-label">الرقم القومي</span>
+                      <span class="pfield-val tabular" dir="ltr">29205140101234</span>
+                      <span class="pfield-hint">القاهرة — ذكر — 34 سنة</span>
+                    </div>
+                    <div class="pfield pcol-5">
+                      <span class="pfield-label">تاريخ الميلاد / العمر</span>
+                      <span class="pfield-val tabular">1992-05-14 (34)</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="preview-card">
+                  <div class="preview-card-title">
+                    <span>بيانات الحجز</span>
+                  </div>
+                  <div class="preview-form-grid">
+                    <div class="pfield pcol-4">
+                      <span class="pfield-label">نوع الحجز</span>
+                      <span class="pfield-val">طوارئ</span>
+                    </div>
+                    <div class="pfield pcol-8">
+                      <span class="pfield-label">القسم (كود + اسم)</span>
+                      <span class="pfield-val"><bdi dir="ltr" class="pcode">ER</bdi> الطوارئ والاستقبال</span>
+                    </div>
+                    <div class="pfield pcol-12">
+                      <span class="pfield-label">التشخيص (كود + اسم)</span>
+                      <span class="pfield-val"><bdi dir="ltr" class="pcode">J18</bdi> التهاب رئوي حاد</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="preview-form-footer">
+                  <span class="pfield-draft">تم حفظ المسودة محليًا تلقائيًا</span>
+                  <span class="preview-save-btn">حفظ (F1)</span>
+                </div>
+              </div>
+
+              <!-- Tab 3: Admin -->
+              <div
+                role="tabpanel"
+                id="ppanel-admin"
+                aria-labelledby="ptab-admin"
+                class="preview-panel"
+                hidden
+              >
+                <div class="preview-chips" style="margin-block-end: 10px" aria-hidden="true">
+                  <span class="pchip active">إعدادات المستشفى</span>
+                  <span class="pchip">النسخ الاحتياطي</span>
+                  <span class="pchip">الأقسام</span>
+                  <span class="pchip">التشخيصات</span>
+                  <span class="pchip">المستخدمون</span>
+                </div>
+
+                <div class="preview-card">
+                  <div class="preview-card-title">
+                    <span>هوية المستشفى والطباعة</span>
+                  </div>
+                  <div class="preview-form-grid">
+                    <div class="pfield pcol-7">
+                      <span class="pfield-label">اسم المستشفى</span>
+                      <span class="pfield-val">مستشفى النيل العام</span>
+                    </div>
+                    <div class="pfield pcol-5">
+                      <span class="pfield-label">الطباعة الافتراضية</span>
+                      <span class="pfield-val">A4 / A5</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="preview-card">
+                  <div class="preview-card-title">
+                    <span>حالة الخادم المركزي</span>
+                    <span class="preview-mini-btn">نسخ احتياطي الآن</span>
+                  </div>
+                  <div class="preview-diag-grid">
+                    <div class="preview-diag">
+                      <span>قاعدة البيانات</span>
+                      <strong class="ok-text">متصل وسليم</strong>
+                    </div>
+                    <div class="preview-diag">
+                      <span>الاكتشاف التلقائي</span>
+                      <strong class="tabular">UDP 47821</strong>
+                    </div>
+                    <div class="preview-diag">
+                      <span>النسخ اليومي</span>
+                      <strong>مفعّل (30 يومًا)</strong>
+                    </div>
+                    <div class="preview-diag">
+                      <span>إصدار الخادم</span>
+                      <strong class="tabular" dir="ltr">v0.1.0</strong>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
 
             <div class="preview-statusbar" aria-hidden="true">
               <span class="preview-conn">
                 <span class="dot"></span>
-                <span>متصل: SERVER-PC</span>
+                <span>متصل: SERVER-PC <span class="preview-latency tabular">(2ms)</span></span>
               </span>
-              <span class="tabular">A4 / A5</span>
+              <span class="tabular">وضع الطباعة: A4 / A5</span>
             </div>
             <figcaption class="sr-only">
-              نموذج توضيحي ببيانات افتراضية لشاشة الجدول الرئيسي داخل التطبيق.
+              معاينة تفاعلية ببيانات افتراضية لشاشات الواجهة الرئيسية والتسجيل وإدارة النظام.
             </figcaption>
           </figure>
         </div>
@@ -409,6 +576,6 @@
       </div>
     </footer>
 
-    <script src="./app.js" defer></script>
+    <script src="./app.js?v=3" defer></script>
   </body>
 </html>
