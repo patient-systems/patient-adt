@@ -474,7 +474,7 @@ a {
 .preview-body {
   padding: 14px 16px;
   background: var(--canvas);
-  min-block-size: 320px;
+  min-block-size: 430px;
 }
 
 .preview-stats {
