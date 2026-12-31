@@ -29,34 +29,29 @@
    .\install-server-service.ps1 -ServerExe "C:\patient-adt-server\patient-adt-server.exe"
    ```
    يفعّل السكريبت إعادة التشغيل التلقائي بعد 5 ثوانٍ عند أي عطل ويفتح منافذ TCP (HTTP) وUDP (الاكتشاف التلقائي) على شبكات `Private,Domain` فقط.
-5. تحقق من صحة الخادم:
+5. تحقق من صحة الخادم (باستبدال المنفذ بقيمة `PORT` في `.env`):
    ```powershell
-   Invoke-RestMethod http://127.0.0.1:8080/api/v1/health
+   Invoke-RestMethod http://127.0.0.1:<PORT>/api/v1/health
    ```
 
-## 3. مفاتيح توقيع التحديثات وإصدار نسخة جديدة
+## 3. قواعد الإصدارات والتحديثات الموقّعة
 
-1. لمرة واحدة فقط: ولّد زوج مفاتيح Tauri للتوقيع:
-   ```bash
-   cd apps/client
-   npx tauri signer generate -w ~/.tauri/patient-adt.key
-   ```
-   - ضع المفتاح العام داخل `plugins.updater.pubkey` في `apps/client/src-tauri/tauri.conf.json`.
-   - أضف المفتاح الخاص وكلمة مروره كـ GitHub Secrets باسم `TAURI_SIGNING_PRIVATE_KEY` و`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
-2. ارفع رقم الإصدار في `Cargo.toml` و`apps/client/package.json` و`apps/client/src-tauri/tauri.conf.json`.
-3. ادفع وسمًا يبدأ بـ `v` (مثل `git tag v0.2.0 && git push origin v0.2.0`).
-4. ينتج سير العمل `.github/workflows/release.yml` إصدار Draft يحتوي على ثنائيات الخادم والعميل الموقّعة وملف `latest.json`.
-5. للنشر داخل المستشفى دون إنترنت:
-   - انسخ `latest.json` وملفات التحديث الموقّعة (`.zip`/`.sig`) إلى مجلد `UPDATES_DIR` على الجهاز المركزي.
-   - إذا تغيّر إصدار الخادم نفسه: أوقف خدمة `patient-adt-server`، استبدل `patient-adt-server.exe`، ثم شغّل الخدمة (تُنفَّذ هجرات قاعدة البيانات تلقائيًا عند الإقلاع).
-   - إذا كان التحديث كاسرًا للتوافق: حدّث `MIN_SUPPORTED_CLIENT_VERSION` في `.env` قبل إعادة تشغيل الخادم.
+مصدر الحقيقة الوحيد لخطوات البناء والتوقيع والمخرجات هو [`.github/workflows/release.yml`](../.github/workflows/release.yml)، وسجل التغييرات هو [`CHANGELOG.md`](../CHANGELOG.md). القواعد الثابتة عند قطع أي إصدار جديد:
+
+1. **مفاتيح التوقيع (مرة واحدة فقط):** يُولّد زوج مفاتيح Tauri خارج المستودع (`npx tauri signer generate`)؛ يُحفظ المفتاح العام فقط في إعدادات المُحدِّث بالعميل، وتُخزَّن المفاتيح السرية في GitHub Actions Secrets دون إضافتها إلى Git أبدًا. احتفظ بنسخة احتياطية آمنة للمفتاح الخاص وكلمة مروره لأن فقدانهما يمنع الأجهزة المثبتة من قبول أي تحديثات لاحقة.
+2. **توحيد رقم الإصدار:** يجب أن يتطابق رقم الإصدار عبر جميع ملفات الإصدار (`Cargo.toml`، `apps/client/package.json`، و`apps/client/src-tauri/tauri.conf.json`) مع وسم Git بصيغة `vX.Y.Z` (يفشل سير عمل الإصدار تلقائيًا عند أي اختلاف).
+3. **إطلاق الإصدار:** ادفع الوسم `vX.Y.Z` إلى GitHub (أو شغّل Workflow الإصدار يدويًا عبر `workflow_dispatch`) لإنتاج إصدار **Draft** موقّع للويندوز. أضف ملخص التغييرات الثابتة في [`CHANGELOG.md`](../CHANGELOG.md).
+4. **النشر دون إنترنت داخل المستشفى:**
+   - انسخ `latest.json` وحزم التحديث الموقّعة إلى `UPDATES_DIR` على الجهاز المركزي (يعيد الخادم كتابة الروابط ديناميكيًا).
+   - إذا تغيّر إصدار الخادم: أوقف الخدمة، تحقّق من بصمات SHA-256، استبدل الثنائي، ثم شغّل الخدمة (تعمل الهجرات تلقائيًا عند الإقلاع).
+   - عند وجود تغيير كاسر للتوافق فقط: ارفع `MIN_SUPPORTED_CLIENT_VERSION` في `.env` قبل إعادة تشغيل الخادم.
 
 ## 4. استعادة نسخة احتياطية (`pg_dump`)
 
 1. أوقف خدمة الخادم مؤقتًا: `Stop-Service patient-adt-server`.
 2. استعد الملف (Custom format `.dump`):
    ```powershell
-   & "C:\Program Files\PostgreSQL\16\bin\pg_restore.exe" `
+   & "C:\Program Files\PostgreSQL\<version>\bin\pg_restore.exe" `
      --clean --if-exists --no-owner --no-privileges `
      --host 127.0.0.1 --port 5432 --username patient_adt --dbname patient_adt `
      "C:\patient-adt-server\backups\patient-adt_YYYYMMDD_HHMMSSZ.dump"

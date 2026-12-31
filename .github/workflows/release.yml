@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -13,18 +14,43 @@ jobs:
     name: Build & sign Windows server and desktop client
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - name: Verify version parity and resolve release tag
+        id: version
+        shell: pwsh
+        run: |
+          $cargoToml = Get-Content -Raw Cargo.toml
+          if ($cargoToml -notmatch '(?m)^\[workspace\.package\][\s\S]*?^version\s*=\s*"([^"]+)"') {
+            throw "Could not read workspace.package.version from Cargo.toml"
+          }
+          $cargoVer = $Matches[1]
+
+          $pkgVer = (Get-Content -Raw apps/client/package.json | ConvertFrom-Json).version
+          $tauriVer = (Get-Content -Raw apps/client/src-tauri/tauri.conf.json | ConvertFrom-Json).version
+
+          if ($cargoVer -ne $pkgVer -or $cargoVer -ne $tauriVer) {
+            throw "Version mismatch: Cargo.toml=$cargoVer, package.json=$pkgVer, tauri.conf.json=$tauriVer"
+          }
+
+          $expectedTag = "v$cargoVer"
+          if ("${{ github.event_name }}" -eq "push" -and "${{ github.ref_name }}" -ne $expectedTag) {
+            throw "Git tag '${{ github.ref_name }}' does not match manifest version '$expectedTag'"
+          }
+
+          "version=$cargoVer" >> $env:GITHUB_OUTPUT
+          "tag=$expectedTag" >> $env:GITHUB_OUTPUT
+          Write-Host "Verified version parity: $expectedTag"
+
+      - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: apps/client/package-lock.json
 
+      # Reads channel directly from rust-toolchain.toml (single source of truth).
       - name: Setup Rust toolchain
-        uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: 1.101.0
+        uses: dtolnay/rust-toolchain@v1
 
       - uses: Swatinem/rust-cache@v2
 
@@ -36,28 +62,40 @@ jobs:
         run: cargo build --release -p patient-adt-server
 
       - name: Build and sign Tauri v2 client updater bundles
-        uses: tauri-apps/tauri-action@v0
+        uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           projectPath: apps/client
-          tagName: v__VERSION__
-          releaseName: "patient-adt v__VERSION__"
-          releaseBody: "Download patient-adt-server.exe, patient-adt-seed.exe, latest.json, and signed installer bundles into the central server updates/ folder."
+          tagName: ${{ steps.version.outputs.tag }}
+          releaseName: "patient-adt ${{ steps.version.outputs.tag }}"
+          releaseBody: "Copy latest.json and the signed client updater bundles into UPDATES_DIR on the central server. Replace patient-adt-server.exe when the server version changes (see docs/RUNBOOK.md)."
           releaseDraft: true
           prerelease: false
+          uploadUpdaterJson: true
+          generateReleaseNotes: true
 
-      - name: Attach server binaries and Windows service scripts to draft release
+      - name: Generate SHA-256 checksums and attach server assets to draft release
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
-          $tag = "${{ github.ref_name }}"
-          gh release upload $tag `
-            target/release/patient-adt-server.exe `
-            target/release/patient-adt-seed.exe `
-            scripts/windows/install-server-service.ps1 `
-            scripts/windows/uninstall-server-service.ps1 `
-            --clobber
+          $assets = @(
+            "target/release/patient-adt-server.exe",
+            "target/release/patient-adt-seed.exe",
+            "scripts/windows/install-server-service.ps1",
+            "scripts/windows/uninstall-server-service.ps1"
+          )
+
+          $checksumFile = "server-SHA256SUMS.txt"
+          $lines = foreach ($file in $assets) {
+            $hash = (Get-FileHash -Algorithm SHA256 -Path $file).Hash.ToLowerInvariant()
+            $name = Split-Path -Leaf $file
+            "$hash  $name"
+          }
+          $lines | Set-Content -Encoding ascii $checksumFile
+
+          gh release upload $env:TAG @assets $checksumFile --clobber

@@ -13,7 +13,7 @@ jobs:
     name: Rust fmt, clippy, and tests (Linux)
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Tauri Linux system dependencies
         run: |
@@ -30,11 +30,9 @@ jobs:
             libxdo-dev \
             libssl-dev
 
+      # Reads channel and components directly from rust-toolchain.toml (single source of truth).
       - name: Setup Rust toolchain
-        uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: 1.101.0
-          components: rustfmt, clippy
+        uses: dtolnay/rust-toolchain@v1
 
       - uses: Swatinem/rust-cache@v2
 
@@ -51,12 +49,10 @@ jobs:
     name: Rust compile check (Windows target)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Setup Rust toolchain
-        uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: 1.101.0
+        uses: dtolnay/rust-toolchain@v1
 
       - uses: Swatinem/rust-cache@v2
 
@@ -70,9 +66,9 @@ jobs:
       run:
         working-directory: apps/client
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: npm
