@@ -30,9 +30,19 @@ jobs:
             libxdo-dev \
             libssl-dev
 
-      # Reads channel and components directly from rust-toolchain.toml (single source of truth).
+      # Reads channel directly from rust-toolchain.toml (single source of truth).
+      - name: Read Rust toolchain channel
+        id: rt
+        run: |
+          channel=$(sed -nE 's/^channel[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' rust-toolchain.toml | head -n 1)
+          test -n "$channel"
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: ${{ steps.rt.outputs.channel }}
+          components: rustfmt, clippy
 
       - uses: Swatinem/rust-cache@v2
 
@@ -51,8 +61,18 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Read Rust toolchain channel
+        id: rt
+        shell: pwsh
+        run: |
+          $txt = Get-Content -Raw rust-toolchain.toml
+          if ($txt -notmatch '(?m)^channel\s*=\s*"([^"]+)"') { throw "Missing channel in rust-toolchain.toml" }
+          "channel=$($Matches[1])" >> $env:GITHUB_OUTPUT
+
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: ${{ steps.rt.outputs.channel }}
 
       - uses: Swatinem/rust-cache@v2
 

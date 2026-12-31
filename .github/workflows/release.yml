@@ -16,8 +16,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Verify version parity and resolve release tag
-        id: version
+      - name: Verify version parity and read Rust channel
+        id: meta
         shell: pwsh
         run: |
           $cargoToml = Get-Content -Raw Cargo.toml
@@ -38,9 +38,15 @@ jobs:
             throw "Git tag '${{ github.ref_name }}' does not match manifest version '$expectedTag'"
           }
 
+          $tc = Get-Content -Raw rust-toolchain.toml
+          if ($tc -notmatch '(?m)^channel\s*=\s*"([^"]+)"') {
+            throw "Could not read channel from rust-toolchain.toml"
+          }
+
           "version=$cargoVer" >> $env:GITHUB_OUTPUT
           "tag=$expectedTag" >> $env:GITHUB_OUTPUT
-          Write-Host "Verified version parity: $expectedTag"
+          "rust_channel=$($Matches[1])" >> $env:GITHUB_OUTPUT
+          Write-Host "Verified version parity: $expectedTag (Rust $($Matches[1]))"
 
       - uses: actions/setup-node@v7
         with:
@@ -48,9 +54,10 @@ jobs:
           cache: npm
           cache-dependency-path: apps/client/package-lock.json
 
-      # Reads channel directly from rust-toolchain.toml (single source of truth).
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: ${{ steps.meta.outputs.rust_channel }}
 
       - uses: Swatinem/rust-cache@v2
 
@@ -69,8 +76,8 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           projectPath: apps/client
-          tagName: ${{ steps.version.outputs.tag }}
-          releaseName: "patient-adt ${{ steps.version.outputs.tag }}"
+          tagName: ${{ steps.meta.outputs.tag }}
+          releaseName: "patient-adt ${{ steps.meta.outputs.tag }}"
           releaseBody: "Copy latest.json and the signed client updater bundles into UPDATES_DIR on the central server. Replace patient-adt-server.exe when the server version changes (see docs/RUNBOOK.md)."
           releaseDraft: true
           prerelease: false
@@ -81,7 +88,7 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ steps.version.outputs.tag }}
+          TAG: ${{ steps.meta.outputs.tag }}
         run: |
           $assets = @(
             "target/release/patient-adt-server.exe",
