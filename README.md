@@ -4,6 +4,7 @@
 
 - **الاسم الظاهر للمستخدم:** `دخول وخروج المرضى`
 - **الاسم التقني الداخلي:** `patient-adt`
+- **صفحة التحميل الرسمية:** [patient-systems.github.io/patient-adt](https://patient-systems.github.io/patient-adt/)
 - **الوثائق التشغيلية والمعمارية:** راجع [ARCHITECTURE.md](./ARCHITECTURE.md) و[دليل التشغيل](./docs/RUNBOOK.md) و[سجل الإصدارات](./CHANGELOG.md) و[AGENTS.md](./AGENTS.md).
 
 ## المتطلبات المحلية للتطوير
