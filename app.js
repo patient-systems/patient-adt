@@ -13,6 +13,7 @@
   const serverBtn = document.getElementById("server-download-btn");
   const serverMeta = document.getElementById("server-meta");
   const checksumLink = document.getElementById("checksum-link");
+  const setupScriptLink = document.getElementById("setup-script-link");
 
   function formatSize(bytes) {
     if (!Number.isFinite(bytes) || bytes <= 0) return "";
@@ -78,6 +79,7 @@
       }
 
       const serverExe = findAsset(assets, (n) => /^patient-adt-server\.exe$/i.test(n));
+      const setupScript = findAsset(assets, (n) => /^setup-server\.ps1$/i.test(n));
       const checksums = findAsset(assets, (n) => /SHA256SUMS\.txt$/i.test(n));
 
       if (serverExe && serverBtn) {
@@ -88,6 +90,11 @@
         }
       } else if (serverBtn) {
         serverBtn.href = release.html_url || RELEASES_URL;
+      }
+
+      if (setupScript && setupScriptLink) {
+        setupScriptLink.href = setupScript.browser_download_url;
+        setupScriptLink.hidden = false;
       }
 
       if (checksums && checksumLink) {

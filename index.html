@@ -168,7 +168,7 @@
                 تلقائيًا داخل الشبكة المحلية ويدعم التحديثات الموقّعة دون إنترنت.
               </p>
               <div class="download-meta" id="client-meta">
-                حزمة التثبيت: MSI أو EXE (Windows 10/11 64-bit)
+                حزمة التثبيت: EXE عربي موقّع (Windows 10/11 64-bit)
               </div>
               <div class="download-actions">
                 <a
@@ -194,8 +194,8 @@
             <article class="download-panel download-panel-server">
               <h3>الخادم المركزي</h3>
               <p>
-                ثنائي Windows يعمل في الخلفية كخدمة مستقلة مع سكريبتات التثبيت،
-                وأداة تهيئة البيانات الأساسية، وبصمات التحقق SHA-256.
+                ثنائي Windows يعمل في الخلفية كخدمة مستقلة مع سكريبت إعداد تلقائي
+                (setup-server.ps1) ينشئ قاعدة البيانات وملف الإعدادات والخدمة، وبصمات التحقق SHA-256.
               </p>
               <div class="download-meta" id="server-meta">
                 يتطلب PostgreSQL (16 أو أحدث) على الجهاز المركزي
@@ -209,6 +209,16 @@
                   rel="noopener noreferrer"
                 >
                   عرض ملفات الخادم
+                </a>
+                <a
+                  id="setup-script-link"
+                  class="text-link"
+                  href="https://github.com/patient-systems/patient-adt/releases"
+                  hidden
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  سكريبت الإعداد setup-server.ps1
                 </a>
                 <a
                   id="checksum-link"
@@ -242,9 +252,10 @@
               <div>
                 <h3>إعداد الجهاز المركزي</h3>
                 <p>
-                  ثبّت PostgreSQL على جهاز الخادم، واضبط ملف الإعدادات، وشغّل أداة
-                  التهيئة الأولية لإنشاء حساب المدير والبيانات الأساسية، ثم سجّل
-                  الخادم كخدمة Windows عبر سكريبت التثبيت المرفق.
+                  ضع ملفات الخادم في مجلد واحد على الجهاز المركزي (ويمكنك وضع مثبّت
+                  PostgreSQL الرسمي بجانبها للتثبيت دون إنترنت)، ثم شغّل
+                  <code>setup-server.ps1</code> بصلاحيات Administrator ليجهّز قاعدة
+                  البيانات وملف الإعدادات والبيانات الأساسية وخدمة Windows تلقائيًا.
                 </p>
               </div>
             </li>
