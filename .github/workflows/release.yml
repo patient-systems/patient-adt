@@ -82,6 +82,7 @@ jobs:
           releaseDraft: true
           prerelease: false
           uploadUpdaterJson: true
+          updaterJsonPreferNsis: true
           generateReleaseNotes: true
 
       - name: Generate SHA-256 checksums and attach server assets to draft release
@@ -93,6 +94,7 @@ jobs:
           $assets = @(
             "target/release/patient-adt-server.exe",
             "target/release/patient-adt-seed.exe",
+            "scripts/windows/setup-server.ps1",
             "scripts/windows/install-server-service.ps1",
             "scripts/windows/uninstall-server-service.ps1"
           )

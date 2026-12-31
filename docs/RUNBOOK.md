@@ -2,33 +2,31 @@
 
 مرجع عملي لتشغيل النظام في بيئة المستشفى على Windows 10/11. لأسماء وتفاصيل متغيرات البيئة راجع [`.env.example`](../.env.example) كمصدر وحيد للحقيقة.
 
-## 1. تثبيت PostgreSQL على الجهاز المركزي
+## 1. تثبيت الخادم لأول مرة (الطريقة الموصى بها)
 
-1. ثبّت PostgreSQL (16 أو أحدث) على الجهاز المركزي.
-2. أنشئ مستخدمًا وقاعدة بيانات مخصصة:
-   ```sql
-   CREATE USER patient_adt WITH PASSWORD 'STRONG_PASSWORD';
-   CREATE DATABASE patient_adt OWNER patient_adt;
-   ```
-3. سجّل المسار الكامل لأداة `pg_dump.exe` (عادةً داخل `C:\Program Files\PostgreSQL\<version>\bin\pg_dump.exe`) لاستخدامه في `PG_DUMP_PATH` داخل `.env` إذا لم يكن ضمن `PATH`.
+ضع ملفات إصدار الخادم (`patient-adt-server.exe`، `patient-adt-seed.exe`، `setup-server.ps1`، `install-server-service.ps1`، و`uninstall-server-service.ps1`) في مجلد واحد على الجهاز المركزي (مثلاً `C:\patient-adt-server\`).
 
-## 2. إعداد الخادم كخدمة Windows
+- **للتثبيت دون إنترنت بالكامل:** ضع أيضًا مثبّت PostgreSQL الرسمي لويندوز (`postgresql-*.exe`) في نفس المجلد قبل التشغيل.
+- شغّل PowerShell بصلاحيات Administrator ثم نفّذ:
+  ```powershell
+  .\setup-server.ps1
+  ```
+- يتولى السكريبت تلقائيًا: العثور على PostgreSQL (أو تثبيته بصمت من الملف المرفق)، إنشاء المستخدم وقاعدة البيانات بكلمة مرور عشوائية قوية، توليد `.env` (دون الكتابة فوق ملف موجود)، تشغيل `patient-adt-seed.exe`، تسجيل خدمة Windows مع إعادة التشغيل التلقائي وقواعد الجدار الناري (`Private,Domain`)، وفحص `/api/v1/health`.
+- احفظ كلمة مرور حساب `admin` الأولية التي تظهر **مرة واحدة** عند انتهاء الإعداد؛ يُجبر النظام على تغييرها عند أول دخول.
 
-1. ضع الملفات التالية في مجلد واحد على الجهاز المركزي (مثلاً `C:\patient-adt-server\`):
-   - `patient-adt-server.exe`
-   - `patient-adt-seed.exe`
-   - `install-server-service.ps1` و`uninstall-server-service.ps1`
-2. انسخ `.env.example` إلى `C:\patient-adt-server\.env` واضبط `DATABASE_URL` و`PG_DUMP_PATH` ومجلدات `LOGS_DIR` و`BACKUP_DIR` و`UPDATES_DIR`.
-3. شغّل التهيئة الأولية والبيانات الأساسية مرة واحدة (مع تعيين `SEED_ADMIN_PASSWORD` عند الحاجة):
-   ```powershell
-   .\patient-adt-seed.exe
-   ```
-   سيُنشأ حساب `admin` ويُجبر النظام على تغيير كلمة المرور عند أول تسجيل دخول.
-4. شغّل PowerShell بصلاحيات Administrator وثبّت الخدمة وقواعد الجدار الناري:
-   ```powershell
-   .\install-server-service.ps1 -ServerExe "C:\patient-adt-server\patient-adt-server.exe"
-   ```
-   يفعّل السكريبت إعادة التشغيل التلقائي بعد 5 ثوانٍ عند أي عطل ويفتح منافذ TCP (HTTP) وUDP (الاكتشاف التلقائي) على شبكات `Private,Domain` فقط.
+### ملاحظات العمل دون إنترنت (Offline)
+- واجهة العميل والخطوط العربية والخادم وتحديثات LAN تعمل دون إنترنت بالكامل.
+- **PostgreSQL** يُثبَّت منفصلًا أو يُوضع مثبّته بجانب `setup-server.ps1` (ليس مدمجًا داخل ثنائي Rust).
+- **WebView2** متوفر افتراضيًا في Windows 11 ونسخ Windows 10 المحدّثة؛ أما أجهزة Windows 10 القديمة جدًا دون WebView2 فقد تتطلب إنترنت وقت أول تثبيت للعميل ما لم يُغيّر وضع `webviewInstallMode` إلى `offlineInstaller` (يزيد حجم المثبّت بنحو 127 MB).
+
+## 2. التثبيت اليدوي للخادم (للبيئات التي تدير PostgreSQL مركزيًا)
+
+إذا كانت لديك قاعدة بيانات PostgreSQL مدارة مسبقًا ولا تريد استخدام `setup-server.ps1`:
+
+1. أنشئ المستخدم وقاعدة البيانات (`patient_adt`) في PostgreSQL.
+2. انسخ [`.env.example`](../.env.example) إلى `.env` واضبط `DATABASE_URL` و`PG_DUMP_PATH` ومجلدات `LOGS_DIR` و`BACKUP_DIR` و`UPDATES_DIR`.
+3. شغّل `.\patient-adt-seed.exe` مرة واحدة (مع `SEED_ADMIN_PASSWORD` عند الحاجة).
+4. شغّل `.\install-server-service.ps1 -ServerExe "C:\patient-adt-server\patient-adt-server.exe"` بصلاحيات Administrator.
 5. تحقق من صحة الخادم (باستبدال المنفذ بقيمة `PORT` في `.env`):
    ```powershell
    Invoke-RestMethod http://127.0.0.1:<PORT>/api/v1/health
