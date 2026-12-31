@@ -13,7 +13,7 @@
   const serverBtn = document.getElementById("server-download-btn");
   const serverMeta = document.getElementById("server-meta");
   const checksumLink = document.getElementById("checksum-link");
-  const setupScriptLink = document.getElementById("setup-script-link");
+  const serverFilesList = document.getElementById("server-files-list");
 
   function formatSize(bytes) {
     if (!Number.isFinite(bytes) || bytes <= 0) return "";
@@ -78,23 +78,41 @@
         clientAlt.hidden = false;
       }
 
-      const serverExe = findAsset(assets, (n) => /^patient-adt-server\.exe$/i.test(n));
-      const setupScript = findAsset(assets, (n) => /^setup-server\.ps1$/i.test(n));
+      const serverNames = [
+        "patient-adt-server.exe",
+        "patient-adt-seed.exe",
+        "setup-server.ps1",
+        "install-server-service.ps1",
+        "uninstall-server-service.ps1",
+      ];
+      const serverAssets = serverNames
+        .map((target) => findAsset(assets, (n) => n.toLowerCase() === target))
+        .filter(Boolean);
       const checksums = findAsset(assets, (n) => /SHA256SUMS\.txt$/i.test(n));
 
-      if (serverExe && serverBtn) {
-        serverBtn.href = serverExe.browser_download_url;
-        serverBtn.textContent = `تحميل الخادم المركزي (${formatSize(serverExe.size)})`;
-        if (serverMeta) {
-          serverMeta.textContent = `الملف: ${serverExe.name} (يتطلب PostgreSQL 16 أو أحدث)`;
-        }
-      } else if (serverBtn) {
+      if (serverBtn) {
         serverBtn.href = release.html_url || RELEASES_URL;
+        serverBtn.textContent =
+          serverAssets.length > 0
+            ? `تحميل ملفات الخادم (${tag})`
+            : "فتح ملفات الخادم";
       }
 
-      if (setupScript && setupScriptLink) {
-        setupScriptLink.href = setupScript.browser_download_url;
-        setupScriptLink.hidden = false;
+      if (serverFilesList && serverAssets.length > 0) {
+        serverFilesList.innerHTML = "";
+        for (const asset of serverAssets) {
+          const li = document.createElement("li");
+          const a = document.createElement("a");
+          a.href = asset.browser_download_url;
+          a.target = "_blank";
+          a.rel = "noopener noreferrer";
+          a.dir = "ltr";
+          const sz = formatSize(asset.size);
+          a.textContent = sz ? `${asset.name} (${sz})` : asset.name;
+          li.appendChild(a);
+          serverFilesList.appendChild(li);
+        }
+        serverFilesList.hidden = false;
       }
 
       if (checksums && checksumLink) {

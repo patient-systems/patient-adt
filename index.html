@@ -194,11 +194,12 @@
             <article class="download-panel download-panel-server">
               <h3>الخادم المركزي</h3>
               <p>
-                ثنائي Windows يعمل في الخلفية كخدمة مستقلة مع سكريبت إعداد تلقائي
-                (setup-server.ps1) ينشئ قاعدة البيانات وملف الإعدادات والخدمة، وبصمات التحقق SHA-256.
+                حمّل ملفات الخادم الأربعة معًا في مجلد واحد على جهاز واحد في الشبكة،
+                ثم شغّل <code>setup-server.ps1</code> بصلاحيات Administrator لإعداد
+                قاعدة البيانات وملف الإعدادات وخدمة Windows تلقائيًا.
               </p>
               <div class="download-meta" id="server-meta">
-                يتطلب PostgreSQL (16 أو أحدث) على الجهاز المركزي
+                يتطلب PostgreSQL (16 أو أحدث) — أو وضع مثبّته بجانب الملفات للتثبيت دون إنترنت
               </div>
               <div class="download-actions">
                 <a
@@ -208,17 +209,7 @@
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  عرض ملفات الخادم
-                </a>
-                <a
-                  id="setup-script-link"
-                  class="text-link"
-                  href="https://github.com/patient-systems/patient-adt/releases"
-                  hidden
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  سكريبت الإعداد setup-server.ps1
+                  فتح ملفات الخادم
                 </a>
                 <a
                   id="checksum-link"
@@ -231,6 +222,7 @@
                   بصمات SHA-256
                 </a>
               </div>
+              <ul class="asset-list" id="server-files-list" hidden aria-label="ملفات الخادم المطلوبة"></ul>
             </article>
           </div>
         </div>
@@ -252,11 +244,14 @@
               <div>
                 <h3>إعداد الجهاز المركزي</h3>
                 <p>
-                  ضع ملفات الخادم في مجلد واحد على الجهاز المركزي (ويمكنك وضع مثبّت
-                  PostgreSQL الرسمي بجانبها للتثبيت دون إنترنت)، ثم شغّل
-                  <code>setup-server.ps1</code> بصلاحيات Administrator ليجهّز قاعدة
-                  البيانات وملف الإعدادات والبيانات الأساسية وخدمة Windows تلقائيًا.
+                  ضع ملفات الخادم الأربعة (<code>patient-adt-server.exe</code>،
+                  <code>patient-adt-seed.exe</code>، <code>setup-server.ps1</code>،
+                  و<code>install-server-service.ps1</code>) في مجلد واحد مثل
+                  <code>C:\patient-adt-server\</code>، وضع بجانبها مثبّت
+                  PostgreSQL الرسمي إذا كان الجهاز دون إنترنت. ثم افتح PowerShell
+                  بصلاحيات Administrator داخل المجلد ونفّذ:
                 </p>
+                <pre class="cmd-block" dir="ltr"><code>powershell -ExecutionPolicy Bypass -File .\setup-server.ps1</code></pre>
               </div>
             </li>
             <li>
@@ -282,6 +277,44 @@
               </div>
             </li>
           </ol>
+
+          <div class="notes-block" aria-label="ملاحظات مهمة قبل التثبيت">
+            <h3 class="notes-title">ملاحظات مهمة قبل التثبيت</h3>
+            <dl class="notes-grid">
+              <div>
+                <dt>تنبيه Windows SmartScreen</dt>
+                <dd>
+                  التحديثات محمية بتوقيع Ed25519 رقمي، لكن ملفات التثبيت لا تحمل
+                  شهادة Microsoft Authenticode مدفوعة. قد يظهر تنبيه SmartScreen
+                  أول مرة؛ تحقّق من بصمة SHA-256 ثم اختر More info ثم Run anyway.
+                </dd>
+              </div>
+              <div>
+                <dt>العمل دون إنترنت (Offline)</dt>
+                <dd>
+                  تطبيق العميل والخطوط العربية والخادم والتحديثات المحلية تعمل دون
+                  إنترنت بالكامل. على أجهزة Windows 10 القديمة جدًا دون Edge
+                  WebView2 قد يلزم اتصال إنترنت مرة واحدة وقت التثبيت الأول.
+                </dd>
+              </div>
+              <div>
+                <dt>كلمة مرور المدير الأولية</dt>
+                <dd>
+                  يطبع سكريبت الإعداد كلمة مرور عشوائية لحساب <code>admin</code>
+                  مرة واحدة عند الانتهاء؛ احفظها فورًا لأن النظام يجبرك على
+                  تغييرها عند أول تسجيل دخول.
+                </dd>
+              </div>
+              <div>
+                <dt>قواعد الجدار الناري</dt>
+                <dd>
+                  يفتح سكريبت التثبيت منافذ الشبكة المحلية تلقائيًا (افتراضيًا
+                  <code>8080/TCP</code> و<code>47821/UDP</code>) لشبكات Private
+                  وDomain فقط دون فتح أي منفذ للشبكات العامة.
+                </dd>
+              </div>
+            </dl>
+          </div>
         </div>
       </section>
 
