@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>دخول وخروج المرضى — تحميل النظام</title>
+    <meta
+      name="description"
+      content="برنامج سطح مكتب عربي لإدارة دخول وخروج المرضى داخل المستشفيات عبر الشبكة المحلية على Windows، بخادم Rust مركزي وقاعدة بيانات PostgreSQL."
+    />
+    <meta property="og:title" content="دخول وخروج المرضى" />
+    <meta
+      property="og:description"
+      content="تحميل تطبيق الاستقبال والخادم المركزي لنظام دخول وخروج المرضى على Windows."
+    />
+    <meta property="og:image" content="./assets/app-icon.png" />
+    <link rel="icon" type="image/png" href="./assets/favicon.png" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main">الانتقال إلى المحتوى</a>
+
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand" href="#top">
+          <img
+            src="./assets/app-icon.png"
+            alt=""
+            width="36"
+            height="36"
+            class="brand-icon"
+          />
+          <span class="brand-name">دخول وخروج المرضى</span>
+        </a>
+        <nav class="site-nav" aria-label="التنقل الرئيسي">
+          <a href="#downloads">التحميل</a>
+          <a href="#setup">التثبيت</a>
+          <a href="#capabilities">الخصائص</a>
+          <a
+            href="https://github.com/patient-systems/patient-adt"
+            target="_blank"
+            rel="noopener noreferrer"
+            >المستودع</a
+          >
+        </nav>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="hero" id="top">
+        <div class="container hero-grid">
+          <div class="hero-copy">
+            <h1>تسجيل دخول وخروج المرضى بسرعة وهدوء</h1>
+            <p class="hero-lead">
+              برنامج سطح مكتب عربي يعمل على أجهزة الاستقبال والطوارئ بنظام Windows،
+              متصل بخادم مركزي وقاعدة بيانات PostgreSQL داخل الشبكة المحلية دون
+              الحاجة إلى إنترنت.
+            </p>
+            <div class="hero-actions">
+              <a class="btn btn-primary" href="#downloads">تحميل نسخة Windows</a>
+              <a class="btn btn-quiet" href="#setup">خطوات تثبيت الخادم</a>
+            </div>
+            <p class="hero-meta" id="hero-release-note">
+              يعمل على Windows 10 وWindows 11 (معمارية 64-bit)
+            </p>
+          </div>
+
+          <figure
+            class="app-preview"
+            aria-label="معاينة توضيحية لواجهة برنامج دخول وخروج المرضى"
+          >
+            <div class="preview-titlebar">
+              <div class="preview-brand">
+                <img src="./assets/favicon.png" alt="" width="20" height="20" />
+                <span>دخول وخروج المرضى</span>
+              </div>
+              <div class="preview-shortcuts" aria-hidden="true">
+                <span><kbd>F1</kbd> للحفظ</span>
+                <span><kbd>F5</kbd> للتحديث</span>
+              </div>
+            </div>
+
+            <div class="preview-tabs" aria-hidden="true">
+              <span class="preview-tab active">الواجهة الرئيسية</span>
+              <span class="preview-tab">التسجيل</span>
+              <span class="preview-tab">إدارة النظام</span>
+            </div>
+
+            <div class="preview-body">
+              <div class="preview-stats" aria-hidden="true">
+                <div class="preview-stat">
+                  <span class="preview-stat-label">دخول اليوم</span>
+                  <strong class="tabular">18</strong>
+                </div>
+                <div class="preview-stat">
+                  <span class="preview-stat-label">مقيمون حاليًا</span>
+                  <strong class="tabular">42</strong>
+                </div>
+                <div class="preview-stat">
+                  <span class="preview-stat-label">خروج اليوم</span>
+                  <strong class="tabular">11</strong>
+                </div>
+              </div>
+
+              <div class="preview-table-wrap">
+                <table class="preview-table">
+                  <thead>
+                    <tr>
+                      <th>رقم الدخول</th>
+                      <th>المريض</th>
+                      <th>القسم</th>
+                      <th>الحالة</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td class="tabular">2026000142</td>
+                      <td>أحمد محمود علي</td>
+                      <td>الطوارئ</td>
+                      <td><span class="pill pill-in">مقيم</span></td>
+                    </tr>
+                    <tr>
+                      <td class="tabular">2026000141</td>
+                      <td>سارة حسن إبراهيم</td>
+                      <td>الباطنة العامة</td>
+                      <td><span class="pill pill-in">مقيم</span></td>
+                    </tr>
+                    <tr>
+                      <td class="tabular">2026000140</td>
+                      <td>محمد سعيد كامل</td>
+                      <td>الجراحة العامة</td>
+                      <td><span class="pill pill-out">خروج</span></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="preview-statusbar" aria-hidden="true">
+              <span class="preview-conn">
+                <span class="dot"></span>
+                <span>متصل: SERVER-PC</span>
+              </span>
+              <span class="tabular">A4 / A5</span>
+            </div>
+            <figcaption class="sr-only">
+              نموذج توضيحي ببيانات افتراضية لشاشة الجدول الرئيسي داخل التطبيق.
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section class="section" id="downloads">
+        <div class="container">
+          <div class="section-head">
+            <h2>التحميل</h2>
+            <p class="section-desc" id="release-status">
+              يتكوّن النظام من حزمتين منفصلتين: تطبيق يثبّت على أجهزة الاستقبال،
+              وخادم مركزي يعمل كخدمة Windows على جهاز واحد في الشبكة.
+            </p>
+          </div>
+
+          <div class="download-split">
+            <article class="download-panel">
+              <h3>تطبيق الاستقبال والطوارئ</h3>
+              <p>
+                مثبّت Windows لأجهزة الموظفين والإدارة. يكتشف الخادم المركزي
+                تلقائيًا داخل الشبكة المحلية ويدعم التحديثات الموقّعة دون إنترنت.
+              </p>
+              <div class="download-meta" id="client-meta">
+                حزمة التثبيت: MSI أو EXE (Windows 10/11 64-bit)
+              </div>
+              <div class="download-actions">
+                <a
+                  id="client-download-btn"
+                  class="btn btn-primary"
+                  href="https://github.com/patient-systems/patient-adt/releases"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  فتح صفحة الإصدارات
+                </a>
+                <a
+                  id="client-alt-link"
+                  class="text-link"
+                  href="https://github.com/patient-systems/patient-adt/releases"
+                  hidden
+                  target="_blank"
+                  rel="noopener noreferrer"
+                ></a>
+              </div>
+            </article>
+
+            <article class="download-panel download-panel-server">
+              <h3>الخادم المركزي</h3>
+              <p>
+                ثنائي Windows يعمل في الخلفية كخدمة مستقلة مع سكريبتات التثبيت،
+                وأداة تهيئة البيانات الأساسية، وبصمات التحقق SHA-256.
+              </p>
+              <div class="download-meta" id="server-meta">
+                يتطلب PostgreSQL (16 أو أحدث) على الجهاز المركزي
+              </div>
+              <div class="download-actions">
+                <a
+                  id="server-download-btn"
+                  class="btn btn-secondary"
+                  href="https://github.com/patient-systems/patient-adt/releases"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  عرض ملفات الخادم
+                </a>
+                <a
+                  id="checksum-link"
+                  class="text-link"
+                  href="https://github.com/patient-systems/patient-adt/releases"
+                  hidden
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  بصمات SHA-256
+                </a>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="section section-muted" id="setup">
+        <div class="container">
+          <div class="section-head">
+            <h2>خطوات التشغيل الأول</h2>
+            <p class="section-desc">
+              ثلاث خطوات واضحة لتشغيل النظام داخل المستشفى دون إعداد عنوان IP ثابت
+              في الشبكات العادية.
+            </p>
+          </div>
+
+          <ol class="steps-list">
+            <li>
+              <span class="step-num tabular" aria-hidden="true">1</span>
+              <div>
+                <h3>إعداد الجهاز المركزي</h3>
+                <p>
+                  ثبّت PostgreSQL على جهاز الخادم، واضبط ملف الإعدادات، وشغّل أداة
+                  التهيئة الأولية لإنشاء حساب المدير والبيانات الأساسية، ثم سجّل
+                  الخادم كخدمة Windows عبر سكريبت التثبيت المرفق.
+                </p>
+              </div>
+            </li>
+            <li>
+              <span class="step-num tabular" aria-hidden="true">2</span>
+              <div>
+                <h3>تثبيت تطبيق العميل على أجهزة الاستقبال</h3>
+                <p>
+                  شغّل المثبّت على كل جهاز استقبال. عند فتح البرنامج لأول مرة،
+                  يبحث تلقائيًا عن الخادم داخل الشبكة المحلية ويعرض عنوانه في شريط
+                  الحالة، مع خيار إدخال الاسم أو IP يدويًا عند استخدام VLAN منفصلة.
+                </p>
+              </div>
+            </li>
+            <li>
+              <span class="step-num tabular" aria-hidden="true">3</span>
+              <div>
+                <h3>التحقق والإدارة المستمرة</h3>
+                <p>
+                  غيّر كلمة مرور المدير عند أول دخول، وحدّد اسم المستشفى ووضع
+                  الطباعة الافتراضي من تبويب إدارة النظام. تُحفظ النسخ الاحتياطية
+                  اليومية تلقائيًا ويمكن تشغيل نسخة يدوية في أي وقت.
+                </p>
+              </div>
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <section class="section" id="capabilities">
+        <div class="container">
+          <div class="section-head">
+            <h2>مصمم لضغط الاستقبال والطوارئ</h2>
+            <p class="section-desc">
+              تفاصيل عملية تحمي بيانات المرضى وتختصر وقت التسجيل اليومي.
+            </p>
+          </div>
+
+          <dl class="features-list">
+            <div class="feature-item">
+              <dt>استخراج تلقائي من الرقم القومي</dt>
+              <dd>
+                يتحقق من الرقم القومي المصري المكون من 14 رقمًا ويستخرج تاريخ الميلاد
+                والعمر والجنس والمحافظة، مع السماح بتركه فارغًا لحالات الطوارئ غير
+                المعرّفة.
+              </dd>
+            </div>
+            <div class="feature-item">
+              <dt>حماية من الحفظ المكرر وفقدان البيانات</dt>
+              <dd>
+                يولّد الأرقام الطبية وأرقام الدخول داخل معاملات PostgreSQL مع مفتاح
+                منع التكرار لكل نموذج وحفظ مسودة محلي تلقائي عند انقطاع الكهرباء.
+              </dd>
+            </div>
+            <div class="feature-item">
+              <dt>طباعة فورية بوضعين</dt>
+              <dd>
+                تذاكر دخول عربية جاهزة للطباعة عبر A4 أو A5 افتراضيًا، مع خيار
+                التبديل إلى إيصال حراري 80mm لكل جهاز.
+              </dd>
+            </div>
+            <div class="feature-item">
+              <dt>سرعة كاملة بلوحة المفاتيح</dt>
+              <dd>
+                اختصار F1 للحفظ السريع وF5 للتحديث أو إعادة الضبط، وتنقل منطقي بين
+                الحقول مع نافذة تأكيد الطباعة مباشرة بعد الحفظ.
+              </dd>
+            </div>
+            <div class="feature-item">
+              <dt>أرشفة منطقية وصلاحيات واضحة</dt>
+              <dd>
+                حسابات موظفين ومسؤولين بكلمات مرور مشفرة Argon2، ولا تُحذف سجلات
+                المرضى أو الحجوزات فعليًا بل تُؤرشف للمسؤولين فقط مع سبب إلغاء
+                وإمكانية الاستعادة.
+              </dd>
+            </div>
+            <div class="feature-item">
+              <dt>تحديثات موقّعة دون إنترنت</dt>
+              <dd>
+                يوزّع الخادم المركزي التحديثات الموقّعة رقميًا داخل الشبكة المحلية،
+                ويتحقق من توافق إصدار كل عميل لمنع الأخطاء عند الترقية.
+              </dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div class="footer-brand">
+          <img src="./assets/favicon.png" alt="" width="24" height="24" />
+          <span>دخول وخروج المرضى</span>
+          <span class="footer-tech" dir="ltr">patient-adt</span>
+        </div>
+        <div class="footer-links">
+          <a
+            href="https://github.com/patient-systems/patient-adt/blob/main/CHANGELOG.md"
+            target="_blank"
+            rel="noopener noreferrer"
+            >سجل الإصدارات</a
+          >
+          <a
+            href="https://github.com/patient-systems/patient-adt/blob/main/docs/RUNBOOK.md"
+            target="_blank"
+            rel="noopener noreferrer"
+            >دليل التشغيل</a
+          >
+          <a
+            href="https://github.com/patient-systems/patient-adt/releases"
+            target="_blank"
+            rel="noopener noreferrer"
+            >الإصدارات</a
+          >
+        </div>
+      </div>
+    </footer>
+
+    <script src="./app.js" defer></script>
+  </body>
+</html>

@@ -1,0 +1,103 @@
+(function () {
+  "use strict";
+
+  const REPO = "patient-systems/patient-adt";
+  const API_URL = `https://api.github.com/repos/${REPO}/releases/latest`;
+  const RELEASES_URL = `https://github.com/${REPO}/releases`;
+
+  const statusEl = document.getElementById("release-status");
+  const heroMetaEl = document.getElementById("hero-release-note");
+  const clientBtn = document.getElementById("client-download-btn");
+  const clientAlt = document.getElementById("client-alt-link");
+  const clientMeta = document.getElementById("client-meta");
+  const serverBtn = document.getElementById("server-download-btn");
+  const serverMeta = document.getElementById("server-meta");
+  const checksumLink = document.getElementById("checksum-link");
+
+  function formatSize(bytes) {
+    if (!Number.isFinite(bytes) || bytes <= 0) return "";
+    const mb = bytes / (1024 * 1024);
+    if (mb >= 1) return `${mb.toFixed(1)} MB`;
+    return `${Math.round(bytes / 1024)} KB`;
+  }
+
+  function formatDateAr(iso) {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    return new Intl.DateTimeFormat("ar-EG", {
+      year: "numeric",
+      month: "long",
+      day: "numeric",
+    }).format(d);
+  }
+
+  function findAsset(assets, predicate) {
+    return assets.find((a) => a && typeof a.name === "string" && predicate(a.name));
+  }
+
+  async function hydrateLatestRelease() {
+    try {
+      const res = await fetch(API_URL, {
+        headers: { Accept: "application/vnd.github+json" },
+      });
+      if (!res.ok) {
+        return;
+      }
+      const release = await res.json();
+      const assets = Array.isArray(release.assets) ? release.assets : [];
+      const tag = typeof release.tag_name === "string" ? release.tag_name : "";
+      const dateLabel = release.published_at ? formatDateAr(release.published_at) : "";
+
+      if (tag && heroMetaEl) {
+        heroMetaEl.textContent = dateLabel
+          ? `أحدث إصدار منشور: ${tag} بتاريخ ${dateLabel} (Windows 10 و11، 64-bit)`
+          : `أحدث إصدار منشور: ${tag} (Windows 10 و11، 64-bit)`;
+      }
+
+      if (tag && statusEl) {
+        statusEl.textContent = `الروابط التالية مرتبطة تلقائيًا بأحدث إصدار منشور (${tag}).`;
+      }
+
+      const msi = findAsset(assets, (n) => /\.msi$/i.test(n));
+      const exeInstaller = findAsset(assets, (n) => /setup\.exe$/i.test(n));
+      const primaryClient = msi || exeInstaller;
+      const secondaryClient = msi && exeInstaller ? exeInstaller : null;
+
+      if (primaryClient && clientBtn) {
+        clientBtn.href = primaryClient.browser_download_url;
+        clientBtn.textContent = `تحميل تطبيق الاستقبال (${formatSize(primaryClient.size)})`;
+        if (clientMeta) {
+          clientMeta.textContent = `الملف: ${primaryClient.name}`;
+        }
+      }
+
+      if (secondaryClient && clientAlt) {
+        clientAlt.href = secondaryClient.browser_download_url;
+        clientAlt.textContent = `تحميل بصيغة EXE (${formatSize(secondaryClient.size)})`;
+        clientAlt.hidden = false;
+      }
+
+      const serverExe = findAsset(assets, (n) => /^patient-adt-server\.exe$/i.test(n));
+      const checksums = findAsset(assets, (n) => /SHA256SUMS\.txt$/i.test(n));
+
+      if (serverExe && serverBtn) {
+        serverBtn.href = serverExe.browser_download_url;
+        serverBtn.textContent = `تحميل الخادم المركزي (${formatSize(serverExe.size)})`;
+        if (serverMeta) {
+          serverMeta.textContent = `الملف: ${serverExe.name} (يتطلب PostgreSQL 16 أو أحدث)`;
+        }
+      } else if (serverBtn) {
+        serverBtn.href = release.html_url || RELEASES_URL;
+      }
+
+      if (checksums && checksumLink) {
+        checksumLink.href = checksums.browser_download_url;
+        checksumLink.hidden = false;
+      }
+    } catch {
+      // Quietly keep the safe fallback links pointing to GitHub Releases.
+    }
+  }
+
+  hydrateLatestRelease();
+})();
