@@ -19,6 +19,9 @@ jobs:
       - name: Verify version parity and read Rust channel
         id: meta
         shell: pwsh
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
           $cargoToml = Get-Content -Raw Cargo.toml
           if ($cargoToml -notmatch '(?m)^\[workspace\.package\][\s\S]*?^version\s*=\s*"([^"]+)"') {
@@ -34,8 +37,8 @@ jobs:
           }
 
           $expectedTag = "v$cargoVer"
-          if ("${{ github.event_name }}" -eq "push" -and "${{ github.ref_name }}" -ne $expectedTag) {
-            throw "Git tag '${{ github.ref_name }}' does not match manifest version '$expectedTag'"
+          if ($env:EVENT_NAME -eq "push" -and $env:REF_NAME -ne $expectedTag) {
+            throw "Git tag '$env:REF_NAME' does not match manifest version '$expectedTag'"
           }
 
           $tc = Get-Content -Raw rust-toolchain.toml
@@ -79,10 +82,12 @@ jobs:
           $pgUrl = "https://get.enterprisedb.com/postgresql/postgresql-16.16-4-windows-x64.exe"
           try {
             $page = Invoke-WebRequest -Uri "https://www.enterprisedb.com/downloads/postgres-postgresql-downloads" -UseBasicParsing -TimeoutSec 20
-            $matches = [regex]::Matches($page.Content, 'https://get\.enterprisedb\.com/postgresql/postgresql-16\.[0-9]+-[0-9]+-windows-x64\.exe') |
-              ForEach-Object { $_.Value } | Sort-Object -Unique
-            if ($matches) {
-              $pgUrl = $matches[-1]
+            $foundUrls = @(
+              [regex]::Matches($page.Content, 'https://get\.enterprisedb\.com/postgresql/postgresql-16\.[0-9]+-[0-9]+-windows-x64\.exe') |
+                ForEach-Object { $_.Value } | Sort-Object -Unique
+            )
+            if ($foundUrls.Count -gt 0) {
+              $pgUrl = $foundUrls[-1]
             }
           } catch {
             Write-Warning "Could not scrape EDB download page; falling back to $pgUrl"
@@ -142,6 +147,7 @@ jobs:
           prerelease: false
           uploadUpdaterJson: true
           updaterJsonPreferNsis: true
+          releaseAssetNamePattern: "patient-adt_[version]_[arch][setup][ext]"
           generateReleaseNotes: true
 
       - name: Generate SHA-256 checksums and attach server installers and standalone assets

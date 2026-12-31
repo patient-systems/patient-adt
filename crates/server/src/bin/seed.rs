@@ -17,10 +17,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     sqlx::migrate!("./migrations").run(&pool).await?;
 
     // 1. Seed initial admin user (must change password on first login).
-    let admin_password = std::env::var("SEED_ADMIN_PASSWORD")
-        .ok()
-        .filter(|s| s.trim().len() >= 8)
-        .unwrap_or_else(|| "Admin@12345".to_string());
+    // Never fall back to a hardcoded password literal in production code.
+    let (admin_password, generated_password) = match std::env::var("SEED_ADMIN_PASSWORD") {
+        Ok(raw) if !raw.trim().is_empty() => {
+            if raw.chars().count() < 8 {
+                return Err("SEED_ADMIN_PASSWORD must be at least 8 characters long.".into());
+            }
+            (raw, false)
+        }
+        _ => (generate_random_password(20)?, true),
+    };
 
     let admin_exists: Option<Uuid> =
         sqlx::query_scalar("SELECT id FROM users WHERE LOWER(username) = 'admin' LIMIT 1")
@@ -46,6 +52,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!(
             "Seeded default admin user: username='admin' (must change password on first login)."
         );
+        if generated_password {
+            println!("Generated one-time admin password (save now): {admin_password}");
+        }
     } else {
         println!("Admin user already exists; skipping.");
     }
@@ -159,4 +168,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     println!("Database seed completed cleanly.");
     Ok(())
+}
+
+/// Generates a cryptographically secure random password using OS CSPRNG without modulo bias.
+fn generate_random_password(length: usize) -> Result<String, Box<dyn std::error::Error>> {
+    const ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*";
+    let limit = (256 / ALPHABET.len()) * ALPHABET.len();
+    let mut out = String::with_capacity(length);
+    let mut buf = [0u8; 64];
+
+    while out.len() < length {
+        getrandom::fill(&mut buf).map_err(|e| format!("CSPRNG error: {e}"))?;
+        for &b in &buf {
+            if (b as usize) < limit {
+                out.push(ALPHABET[b as usize % ALPHABET.len()] as char);
+                if out.len() == length {
+                    break;
+                }
+            }
+        }
+    }
+    Ok(out)
 }
