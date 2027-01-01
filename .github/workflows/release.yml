@@ -141,8 +141,27 @@ jobs:
         with:
           projectPath: apps/client
           tagName: ${{ steps.meta.outputs.tag }}
-          releaseName: "patient-adt ${{ steps.meta.outputs.tag }}"
-          releaseBody: "Run patient-adt-server-setup.exe once on the central Windows server (includes PostgreSQL offline), then run the client setup EXE on each reception PC (includes WebView2 offline). Copy latest.json and signed updater bundles into UPDATES_DIR for offline LAN updates. See docs/RUNBOOK.md."
+          releaseName: "دخول وخروج المرضى ${{ steps.meta.outputs.tag }}"
+          releaseBody: |
+            ## دخول وخروج المرضى — الإصدار `${{ steps.meta.outputs.tag }}`
+
+            اختر الملف المناسب حسب الجهاز:
+
+            ### 1) أجهزة الاستقبال والطوارئ (كل جهاز موظف)
+            - حمّل **`patient-adt_${{ steps.meta.outputs.version }}_x64-setup.exe`** وثبّته مباشرةً (يعمل دون إنترنت على Windows 10 و11).
+
+            ### 2) الجهاز الرئيسي (الخادم — يُثبّت مرة واحدة فقط)
+            - حمّل **`patient-adt-server-setup.exe`** وشغّله بصلاحيات المسؤول؛ يثبّت الخادم وقاعدة البيانات ويهيئ الإعدادات تلقائيًا دون إنترنت.
+
+            ---
+            <details>
+            <summary>ملفات وملاحظات فنية لمدير النظام</summary>
+
+            - **الترقية السريعة أو التثبيت اليدوي:** `patient-adt-server.exe`، `patient-adt-seed.exe`، `setup-server.ps1`، `install-server-service.ps1`، `uninstall-server-service.ps1`، `server-SHA256SUMS.txt`.
+            - **التحديث التلقائي دون إنترنت داخل الشبكة المحلية:** انسخ `latest.json` وحزمة العميل الموقّعة إلى `UPDATES_DIR`؛ يعيد الخادم كتابة روابط التحميل تلقائيًا لعنوان الشبكة الداخلية.
+            - **ملاحظة Windows SmartScreen:** إن ظهر تحذير أول مرة، اضغط **More info** ثم **Run anyway** بعد التحقق من البصمة إن لزم.
+            - راجع [دليل التشغيل](https://github.com/${{ github.repository }}/blob/main/docs/RUNBOOK.md) و[سجل التغييرات](https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md).
+            </details>
           releaseDraft: true
           prerelease: false
           uploadUpdaterJson: true
@@ -150,12 +169,15 @@ jobs:
           releaseAssetNamePattern: "patient-adt_[version]_[arch][setup][ext]"
           generateReleaseNotes: true
 
-      - name: Generate SHA-256 checksums and attach server installers and standalone assets
+      - name: Generate SHA-256 checksums, fix latest.json URLs, attach server assets, and publish release
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.meta.outputs.tag }}
+          REPO: ${{ github.repository }}
         run: |
+          $ErrorActionPreference = "Stop"
+
           $assets = @(
             "target/installer/patient-adt-server-setup.exe",
             "target/release/patient-adt-server.exe",
@@ -174,3 +196,31 @@ jobs:
           $lines | Set-Content -Encoding ascii $checksumFile
 
           gh release upload $env:TAG @assets $checksumFile --clobber
+
+          # Replace draft-only api.github.com asset URLs in latest.json with canonical public download URLs
+          # so both online clients and offline LAN rewriting (which extracts the filename) work reliably.
+          $releaseJson = gh release view $env:TAG --json assets | ConvertFrom-Json
+          $clientAsset = $releaseJson.assets | Where-Object { $_.name -match '^patient-adt_.*setup\.exe$' } | Select-Object -First 1
+          if (-not $clientAsset) {
+            throw "Could not find uploaded client setup EXE in release $env:TAG"
+          }
+
+          $canonicalUrl = "https://github.com/$env:REPO/releases/download/$env:TAG/$($clientAsset.name)"
+          $manifestDir = Join-Path $env:RUNNER_TEMP "manifest-fix"
+          New-Item -ItemType Directory -Force -Path $manifestDir | Out-Null
+          gh release download $env:TAG -p "latest.json" -D $manifestDir --clobber
+
+          $manifestPath = Join-Path $manifestDir "latest.json"
+          if (-not (Test-Path $manifestPath)) {
+            throw "latest.json not found in release $env:TAG"
+          }
+          $manifest = Get-Content -Raw -Encoding utf8 $manifestPath | ConvertFrom-Json
+          $manifest.notes = "دخول وخروج المرضى $($env:TAG)"
+          foreach ($prop in $manifest.platforms.PSObject.Properties) {
+            $prop.Value.url = $canonicalUrl
+          }
+          $manifest | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8 $manifestPath
+          gh release upload $env:TAG $manifestPath --clobber
+
+          # Atomically publish only after every server, client, checksum, and manifest asset is attached.
+          gh release edit $env:TAG --draft=false --latest
