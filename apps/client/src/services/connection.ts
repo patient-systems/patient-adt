@@ -147,6 +147,7 @@ export interface ConnectionSnapshot {
   hospitalName: string;
   showHospitalNameOnLogin: boolean;
   connected: boolean;
+  setupRequired: boolean;
   latencyMs: number | null;
   manual: boolean;
 }
@@ -170,6 +171,7 @@ export async function resolveServerConnection(): Promise<ConnectionSnapshot | nu
         hospitalName: health.hospital_name,
         showHospitalNameOnLogin: health.show_hospital_name_on_login,
         connected: health.db_connected,
+        setupRequired: Boolean(health.setup_required),
         latencyMs,
         manual: cached.manual,
       };
@@ -190,6 +192,7 @@ export async function resolveServerConnection(): Promise<ConnectionSnapshot | nu
         hospitalName: health.hospital_name,
         showHospitalNameOnLogin: health.show_hospital_name_on_login,
         connected: health.db_connected,
+        setupRequired: Boolean(health.setup_required),
         latencyMs,
         manual: false,
       };
@@ -209,6 +212,7 @@ export async function resolveServerConnection(): Promise<ConnectionSnapshot | nu
         hospitalName: health.hospital_name,
         showHospitalNameOnLogin: health.show_hospital_name_on_login,
         connected: health.db_connected,
+        setupRequired: Boolean(health.setup_required),
         latencyMs,
         manual: false,
       };

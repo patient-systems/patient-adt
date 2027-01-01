@@ -1,3 +1,6 @@
+#[path = "../seed_data.rs"]
+mod seed_data;
+
 use argon2::Argon2;
 use argon2::password_hash::PasswordHasher;
 use sqlx::postgres::PgPoolOptions;
@@ -59,112 +62,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("Admin user already exists; skipping.");
     }
 
-    // 2. Seed Departments (Arabic realistic hospital departments).
-    let departments = [
-        ("ER", "الطوارئ والاستقبال"),
-        ("IM", "الباطنة العامة"),
-        ("GS", "الجراحة العامة"),
-        ("PED", "الأطفال"),
-        ("OBG", "النساء والتوليد"),
-        ("ORTH", "العظام"),
-        ("CARD", "القلب والأوعية الدموية"),
-        ("ICU", "العناية المركزة"),
-        ("NICU", "حضانة الأطفال المبتسرين"),
-        ("NEU", "المخ والأعصاب"),
-        ("ENT", "الأنف والأذن والحنجرة"),
-        ("OPH", "العيون"),
-    ];
-    for (code, name) in departments {
-        sqlx::query(
-            r#"
-            INSERT INTO departments (id, code, name, is_active)
-            VALUES ($1, $2, $3, TRUE)
-            ON CONFLICT (UPPER(code)) DO NOTHING
-            "#,
-        )
-        .bind(Uuid::new_v4())
-        .bind(code)
-        .bind(name)
-        .execute(&pool)
-        .await?;
-    }
-
-    // 3. Seed Diagnoses (common ICD-style hospital codes + Arabic labels).
-    let diagnoses = [
-        ("J18", "التهاب رئوي حاد"),
-        ("I10", "ارتفاع ضغط الدم"),
-        ("E11", "داء السكري من النوع الثاني"),
-        ("K35", "التهاب الزائدة الدودية الحاد"),
-        ("I21", "احتشاء حاد بعضلة القلب"),
-        ("A09", "نزلة معوية حادة"),
-        ("S72", "كسر بعظمة الفخذ"),
-        ("O80", "ولادة طبيعية"),
-        ("O82", "ولادة قيصرية"),
-        ("R10", "ألم حاد بالبطن"),
-        ("R07", "ألم بالصدر"),
-        ("N20", "حصوات الكلى والمسالك البولية"),
-        ("J45", "ربو شعبي حاد"),
-        ("S06", "إصابة بالرأس / ارتجاج"),
-    ];
-    for (code, name) in diagnoses {
-        sqlx::query(
-            r#"
-            INSERT INTO diagnoses (id, code, name, is_active)
-            VALUES ($1, $2, $3, TRUE)
-            ON CONFLICT (UPPER(code)) DO NOTHING
-            "#,
-        )
-        .bind(Uuid::new_v4())
-        .bind(code)
-        .bind(name)
-        .execute(&pool)
-        .await?;
-    }
-
-    // 4. Seed Admission Types.
-    let admission_types = ["طوارئ", "داخلي", "عناية مركزة", "عمليات جراحية", "ملاحظة"];
-    for name in admission_types {
-        sqlx::query(
-            r#"
-            INSERT INTO admission_types (id, name, is_active)
-            VALUES ($1, $2, TRUE)
-            ON CONFLICT (LOWER(name)) DO NOTHING
-            "#,
-        )
-        .bind(Uuid::new_v4())
-        .bind(name)
-        .execute(&pool)
-        .await?;
-    }
-
-    // 5. Seed Addresses (sample Egyptian governorates/districts).
-    let addresses = [
-        "القاهرة - مدينة نصر",
-        "القاهرة - مصر الجديدة",
-        "القاهرة - المعادي",
-        "القاهرة - شبرا",
-        "الجيزة - الدقي",
-        "الجيزة - المهندسين",
-        "الجيزة - الهرم",
-        "الإسكندرية - سيدي جابر",
-        "الدقهلية - المنصورة",
-        "الشرقية - الزقازيق",
-        "القليوبية - بنها",
-        "الغربية - طنطا",
-    ];
-    for name in addresses {
-        sqlx::query(
-            r#"
-            INSERT INTO addresses (id, name, is_active)
-            VALUES ($1, $2, TRUE)
-            ON CONFLICT (LOWER(name)) DO NOTHING
-            "#,
-        )
-        .bind(Uuid::new_v4())
-        .bind(name)
-        .execute(&pool)
-        .await?;
-    }
+    // 2. Seed starter Arabic master data idempotently via the shared module.
+    let mut conn = pool.acquire().await?;
+    seed_data::seed_starter_master_data(&mut conn).await?;
 
     println!("Database seed completed cleanly.");
     Ok(())

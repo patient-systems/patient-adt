@@ -2,9 +2,9 @@ use argon2::Argon2;
 use argon2::password_hash::phc::PasswordHash;
 use argon2::password_hash::{PasswordHasher, PasswordVerifier};
 use patient_adt_shared::{
-    ChangePasswordRequest, CreateUserRequest, ErrorCode, LoginRequest, LoginResponse,
-    UpdateUserRequest, UserRole, UserSummary, normalize_required_text, validate_password,
-    validate_username,
+    ChangePasswordRequest, CreateUserRequest, ErrorCode, FirstRunSetupRequest, LoginRequest,
+    LoginResponse, UpdateUserRequest, UserRole, UserSummary, normalize_required_text,
+    validate_password, validate_username,
 };
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
@@ -13,6 +13,108 @@ use uuid::Uuid;
 
 use crate::error::{AppError, AppResult};
 use crate::repositories::auth_repo;
+use crate::seed_data;
+use crate::state::AppState;
+
+/// Atomically performs one-time first-run system initialization:
+/// - Acquires a PostgreSQL transaction-scoped advisory lock so concurrent requests cannot race.
+/// - Rejects with 409 Conflict if ANY user already exists (permanently locked after setup).
+/// - Saves hospital name, creates the first admin account (with the password chosen by the user),
+///   optionally loads Arabic starter master data, and returns an active session token.
+pub async fn initialize_first_run(
+    state: &AppState,
+    req: FirstRunSetupRequest,
+) -> AppResult<LoginResponse> {
+    let hospital_name = normalize_required_text(&req.hospital_name, 120)
+        .map_err(|_| AppError::validation("يرجى إدخال اسم المستشفى."))?;
+    let full_name = normalize_required_text(&req.admin_full_name, 120)
+        .map_err(|_| AppError::validation("يرجى إدخال الاسم الكامل لمدير النظام."))?;
+    let username = validate_username(&req.admin_username).map_err(AppError::validation)?;
+    validate_password(&req.admin_password).map_err(AppError::validation)?;
+
+    let pw = req.admin_password;
+    let pw_hash = tokio::task::spawn_blocking(move || hash_password(&pw))
+        .await
+        .map_err(|e| AppError::internal("setup_hash_join", e))?
+        .map_err(|e| AppError::internal("setup_hash", e))?;
+
+    let mut tx = state.pool.begin().await?;
+
+    // Serialize concurrent first-run setup requests across all reception PCs.
+    sqlx::query("SELECT pg_advisory_xact_lock(72819405)")
+        .execute(&mut *tx)
+        .await?;
+
+    let existing_users = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM users")
+        .fetch_one(&mut *tx)
+        .await?;
+    if existing_users > 0 {
+        return Err(AppError::conflict(
+            ErrorCode::Conflict,
+            "تم إعداد النظام مسبقًا. يرجى تسجيل الدخول بحسابك.",
+        ));
+    }
+
+    let admin_id = Uuid::new_v4();
+    let user_row = sqlx::query_as::<_, auth_repo::UserRow>(
+        r#"
+        INSERT INTO users (id, username, full_name, password_hash, role, is_active, must_change_password)
+        VALUES ($1, $2, $3, $4, 'admin', TRUE, FALSE)
+        RETURNING id, username, full_name, password_hash, role, is_active, must_change_password, created_at
+        "#,
+    )
+    .bind(admin_id)
+    .bind(&username)
+    .bind(&full_name)
+    .bind(&pw_hash)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    sqlx::query(
+        r#"
+        UPDATE app_settings
+        SET hospital_name = $1, show_hospital_name_on_login = $2, updated_by = $3, updated_at = NOW()
+        WHERE id = 1
+        "#,
+    )
+    .bind(&hospital_name)
+    .bind(req.show_hospital_name_on_login)
+    .bind(admin_id)
+    .execute(&mut *tx)
+    .await?;
+
+    if req.load_starter_data {
+        seed_data::seed_starter_master_data(&mut tx).await?;
+    }
+
+    let raw_token = generate_session_token()?;
+    let token_hash = hash_session_token(&raw_token);
+    let expires_at = OffsetDateTime::now_utc() + Duration::hours(state.config.session_ttl_hours);
+
+    sqlx::query(
+        r#"
+        INSERT INTO user_sessions (id, user_id, token_hash, expires_at)
+        VALUES ($1, $2, $3, $4)
+        "#,
+    )
+    .bind(Uuid::new_v4())
+    .bind(admin_id)
+    .bind(&token_hash)
+    .bind(expires_at)
+    .execute(&mut *tx)
+    .await?;
+
+    tx.commit().await?;
+
+    let mut cache = state.hospital_name_cache.write().await;
+    *cache = hospital_name;
+
+    Ok(LoginResponse {
+        token: raw_token,
+        expires_at,
+        user: user_row.to_summary(),
+    })
+}
 
 pub fn hash_password(password: &str) -> Result<String, String> {
     Argon2::default()

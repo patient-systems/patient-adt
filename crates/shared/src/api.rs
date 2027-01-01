@@ -42,6 +42,9 @@ pub struct HealthResponse {
     pub hospital_name: String,
     pub show_hospital_name_on_login: bool,
     pub db_connected: bool,
+    /// True when the database has zero user accounts and the first-run setup wizard should appear.
+    #[serde(default)]
+    pub setup_required: bool,
     #[serde(with = "time::serde::rfc3339")]
     pub server_time_utc: OffsetDateTime,
 }

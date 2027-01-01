@@ -371,10 +371,9 @@ export function AdminTab({
                   <div className="diag-value">{diagnostics.server_name}</div>
                 </div>
                 <div className="diag-item">
-                  <div className="diag-label">إصدار الخادم / أقل إصدار عميل</div>
+                  <div className="diag-label">إصدار الخادم / أقل إصدار مدعوم</div>
                   <div className="diag-value tabular" dir="ltr">
-                    v{diagnostics.server_version} / min v
-                    {diagnostics.min_supported_client_version}
+                    {diagnostics.server_version} / {diagnostics.min_supported_client_version}
                   </div>
                 </div>
                 <div className="diag-item">
@@ -384,11 +383,9 @@ export function AdminTab({
                   </div>
                 </div>
                 <div className="diag-item">
-                  <div className="diag-label">الاكتشاف التلقائي (UDP)</div>
+                  <div className="diag-label">الاكتشاف التلقائي للأجهزة</div>
                   <div className="diag-value">
-                    {diagnostics.discovery_enabled
-                      ? `مفعّل (منفذ ${diagnostics.discovery_port})`
-                      : "معطّل"}
+                    {diagnostics.discovery_enabled ? "مفعّل" : "معطّل"}
                   </div>
                 </div>
                 <div className="diag-item">
@@ -398,9 +395,9 @@ export function AdminTab({
                   </div>
                 </div>
                 <div className="diag-item">
-                  <div className="diag-label">أحدث حزمة تحديث متوفرة محليًا</div>
+                  <div className="diag-label">أحدث تحديث متوفر على الخادم</div>
                   <div className="diag-value tabular">
-                    {diagnostics.latest_update_version ?? "لا توجد حزمة في updates/"}
+                    {diagnostics.latest_update_version ?? "لا يوجد تحديث مرفوع حاليًا"}
                   </div>
                 </div>
               </div>

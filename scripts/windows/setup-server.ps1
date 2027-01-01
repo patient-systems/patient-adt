@@ -1,37 +1,43 @@
 ﻿#Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    Automated, idempotent, offline-capable setup for patient-adt-server on Windows 10/11.
-    - Detects an existing PostgreSQL installation (or runs an offline postgresql-*.exe placed in the same folder).
-    - Creates the dedicated `patient_adt` database role and database (no manual SQL needed).
-    - Generates strong random credentials and writes .env (never overwrites an existing .env).
-    - Runs patient-adt-seed.exe (idempotent).
-    - Registers the auto-restarting Windows Service and Private/Domain Firewall rules via install-server-service.ps1.
-    - Verifies GET /api/v1/health.
+    Non-interactive, idempotent, zero-popup Windows setup for patient-adt-server.
+    Uses a private isolated PostgreSQL 16 portable cluster in C:\ProgramData\patient-adt\pgdata
+    on dedicated port 5439 (never collides with any existing PostgreSQL on port 5432,
+    never prompts for a superuser password, and never loses generated secrets).
 #>
 param(
     [string]$InstallDir = $PSScriptRoot,
+    [string]$DataDir = (Join-Path $env:ProgramData "patient-adt"),
+    [string]$VcRedistExe = "",
     [string]$PgHost = "127.0.0.1",
-    [int]$PgPort = 5432,
+    [int]$PgPort = 5439,
     [string]$PgSuperUser = "postgres",
     [string]$DbName = "patient_adt",
     [string]$DbUser = "patient_adt",
     [int]$HttpPort = 8080,
     [int]$DiscoveryPort = 47821,
-    [string]$ServiceName = "patient-adt-server",
-    [switch]$PauseAtEnd
+    [string]$DbServiceName = "patient-adt-postgres",
+    [string]$ServiceName = "patient-adt-server"
 )
 
 $ErrorActionPreference = "Stop"
 
-foreach ($ident in @($DbName, $DbUser)) {
-    if ($ident -notmatch '^[a-zA-Z_][a-zA-Z0-9_]*$') {
-        throw "Invalid PostgreSQL identifier '$ident'. Use ASCII letters, digits, and underscores only."
+foreach ($dirName in @("logs", "backups", "updates")) {
+    $p = Join-Path $DataDir $dirName
+    if (-not (Test-Path $p)) {
+        New-Item -ItemType Directory -Path $p -Force | Out-Null
     }
 }
 
-function New-RandomSecret([int]$Length = 24) {
-    # URL-safe alphanumeric secret so it never breaks DATABASE_URL parsing.
+$LogFile = Join-Path $DataDir "logs\setup.log"
+function Write-SetupLog([string]$Message) {
+    $ts = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+    $line = "[$ts] $Message"
+    Add-Content -Path $LogFile -Value $line -Encoding utf8
+}
+
+function New-RandomSecret([int]$Length = 28) {
     $chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
     $bytes = New-Object byte[] $Length
     [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
@@ -42,222 +48,248 @@ function New-RandomSecret([int]$Length = 24) {
     return $sb.ToString()
 }
 
-function Find-PgBinDir {
-    $cmd = Get-Command psql.exe -ErrorAction SilentlyContinue
-    if ($cmd) {
-        return Split-Path -Path $cmd.Source -Parent
-    }
-    foreach ($root in @("C:\Program Files\PostgreSQL", "C:\Program Files (x86)\PostgreSQL")) {
-        if (Test-Path $root) {
-            $dirs = Get-ChildItem -Path $root -Directory |
-                Where-Object { Test-Path (Join-Path $_.FullName "bin\psql.exe") } |
-                Sort-Object { $_.Name } -Descending
-            if ($dirs -and $dirs.Count -gt 0) {
-                return (Join-Path $dirs[0].FullName "bin")
-            }
-        }
-    }
-    return $null
+function Protect-SecretFile([string]$Path) {
+    # Use well-known SIDs so ACLs work identically on Arabic, English, and all localized Windows editions.
+    # S-1-5-18 = SYSTEM, S-1-5-32-544 = BUILTIN\Administrators
+    icacls.exe "$Path" /inheritance:r /grant:r "*S-1-5-18:(F)" "*S-1-5-32-544:(F)" | Out-Null
 }
 
-$ServerExe = Join-Path $InstallDir "patient-adt-server.exe"
-$SeedExe = Join-Path $InstallDir "patient-adt-seed.exe"
-$ServiceScript = Join-Path $InstallDir "install-server-service.ps1"
-$EnvFile = Join-Path $InstallDir ".env"
-
-foreach ($required in @($ServerExe, $SeedExe, $ServiceScript)) {
-    if (-not (Test-Path $required)) {
-        throw "Missing required file: $required. Keep all server release files in the same folder."
-    }
-}
-
-foreach ($dirName in @("logs", "backups", "updates")) {
-    $p = Join-Path $InstallDir $dirName
-    if (-not (Test-Path $p)) {
-        New-Item -ItemType Directory -Path $p -Force | Out-Null
-    }
-}
-
-# 1. Locate PostgreSQL (or install silently from bundled offline installer)
-$PgBinDir = Find-PgBinDir
-$PgSuperPlain = $null
-
-if (-not $PgBinDir) {
-    $OfflineInstaller = Get-ChildItem -Path $InstallDir -Filter "postgresql-*.exe" -File -ErrorAction SilentlyContinue |
-        Sort-Object Name -Descending |
-        Select-Object -First 1
-
-    if ($OfflineInstaller) {
-        Write-Host "Found offline PostgreSQL installer: $($OfflineInstaller.Name)"
-        $PgSuperPlain = New-RandomSecret -Length 24
-        Write-Host "Installing PostgreSQL silently (this may take 1-3 minutes, no internet required)..."
-        $pgArgs = @(
-            "--mode", "unattended",
-            "--unattendedmodeui", "none",
-            "--superpassword", $PgSuperPlain,
-            "--serverport", "$PgPort"
-        )
-        $proc = Start-Process -FilePath $OfflineInstaller.FullName -ArgumentList $pgArgs -Wait -PassThru
-        if ($proc.ExitCode -ne 0) {
-            throw "PostgreSQL unattended installation failed with exit code $($proc.ExitCode)."
-        }
-        $PgBinDir = Find-PgBinDir
-        if (-not $PgBinDir) {
-            throw "PostgreSQL installed, but psql.exe could not be located."
-        }
-    } else {
-        throw @"
-PostgreSQL was not found on this computer.
-Choose one of the following:
-  1) All-in-one offline install: run patient-adt-server-setup.exe.
-  2) Manual offline install: place postgresql-*.exe in '$InstallDir' and re-run this script.
-  3) Existing PostgreSQL: install PostgreSQL 16+ first, then re-run this script.
-"@
-    }
-}
-
-$PsqlExe = Join-Path $PgBinDir "psql.exe"
-$PgDumpExe = Join-Path $PgBinDir "pg_dump.exe"
-Write-Host "Using PostgreSQL tools from: $PgBinDir"
-
-$GeneratedAdminPassword = $null
-
-if (Test-Path $EnvFile) {
-    Write-Host "Existing .env detected at '$EnvFile' — preserving database settings."
-} else {
-    if (-not $PgSuperPlain) {
-        $sec = Read-Host -Prompt "Enter password for existing PostgreSQL superuser '$PgSuperUser'" -AsSecureString
-        $bstr = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
-        try {
-            $PgSuperPlain = [System.Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr)
-        } finally {
-            [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
+function Get-OrCreateSecret([string]$Path, [int]$Length = 28) {
+    if (Test-Path $Path) {
+        $existing = (Get-Content -Raw -Path $Path -Encoding ascii).Trim()
+        if ($existing.Length -ge 12) {
+            return $existing
         }
     }
+    $secret = New-RandomSecret -Length $Length
+    [System.IO.File]::WriteAllText($Path, $secret, [System.Text.UTF8Encoding]::new($false))
+    Protect-SecretFile $Path
+    return $secret
+}
 
-    $DbPassword = New-RandomSecret -Length 28
-    $GeneratedAdminPassword = New-RandomSecret -Length 16
-
-    Write-Host "Waiting for PostgreSQL to accept connections..."
-    $env:PGPASSWORD = $PgSuperPlain
+function Wait-PgReady([string]$PsqlExe, [int]$Port, [string]$User, [string]$Password, [int]$TimeoutSeconds = 35) {
+    $env:PGPASSWORD = $Password
     try {
-        $ready = $false
-        for ($i = 0; $i -lt 30; $i++) {
-            & $PsqlExe -h $PgHost -p $PgPort -U $PgSuperUser -d postgres -tAc "SELECT 1;" *> $null
+        for ($i = 0; $i -lt $TimeoutSeconds; $i++) {
+            & $PsqlExe -h 127.0.0.1 -p $Port -U $User -d postgres -tAc "SELECT 1;" *> $null
             if ($LASTEXITCODE -eq 0) {
-                $ready = $true
-                break
+                return $true
             }
             Start-Sleep -Seconds 1
         }
-        if (-not $ready) {
-            throw "Could not connect to PostgreSQL as '$PgSuperUser' on ${PgHost}:${PgPort}. Verify the password and that the PostgreSQL service is running."
+        return $false
+    } finally {
+        Remove-Item Env:\PGPASSWORD -ErrorAction SilentlyContinue
+    }
+}
+
+try {
+    Write-SetupLog "=== Starting patient-adt-server automated setup ==="
+    Write-SetupLog "InstallDir=$InstallDir | DataDir=$DataDir | PgPort=$PgPort | HttpPort=$HttpPort"
+
+    foreach ($ident in @($DbName, $DbUser)) {
+        if ($ident -notmatch '^[a-zA-Z_][a-zA-Z0-9_]*$') {
+            throw "Invalid PostgreSQL identifier '$ident'."
+        }
+    }
+
+    $ServerExe = Join-Path $InstallDir "patient-adt-server.exe"
+    $ServiceScript = Join-Path $InstallDir "install-server-service.ps1"
+    $PgDir = Join-Path $InstallDir "pgsql"
+    $PgBinDir = Join-Path $PgDir "bin"
+    $PgDataDir = Join-Path $DataDir "pgdata"
+    $EnvFile = Join-Path $DataDir ".env"
+    $SuperSecretFile = Join-Path $DataDir ".pgpass-super"
+    $AppSecretFile = Join-Path $DataDir ".pgpass-app"
+
+    if (-not (Test-Path $ServerExe)) { throw "Missing $ServerExe" }
+    if (-not (Test-Path $ServiceScript)) { throw "Missing $ServiceScript" }
+
+    # 1. Install VC++ 2015-2022 Redistributable x64 silently only if runtime DLL is missing.
+    $VcDll = Join-Path $env:SystemRoot "System32\vcruntime140_1.dll"
+    if (-not (Test-Path $VcDll)) {
+        if ($VcRedistExe -and (Test-Path $VcRedistExe)) {
+            Write-SetupLog "Installing Microsoft VC++ Redistributable x64 silently..."
+            $vcProc = Start-Process -FilePath $VcRedistExe -ArgumentList "/install", "/quiet", "/norestart" -Wait -PassThru -WindowStyle Hidden
+            if ($vcProc.ExitCode -notin @(0, 1638, 3010)) {
+                throw "VC++ Redistributable exited with code $($vcProc.ExitCode)."
+            }
+            Write-SetupLog "VC++ Redistributable completed (code=$($vcProc.ExitCode))."
+        } else {
+            Write-SetupLog "WARNING: vcruntime140_1.dll missing and no vc_redist.x64.exe supplied."
+        }
+    }
+
+    # 2. Validate bundled portable PostgreSQL 16 binaries.
+    $InitDbExe = Join-Path $PgBinDir "initdb.exe"
+    $PgCtlExe = Join-Path $PgBinDir "pg_ctl.exe"
+    $PsqlExe = Join-Path $PgBinDir "psql.exe"
+    $PgDumpExe = Join-Path $PgBinDir "pg_dump.exe"
+    foreach ($bin in @($InitDbExe, $PgCtlExe, $PsqlExe, $PgDumpExe)) {
+        if (-not (Test-Path $bin)) {
+            throw "Bundled PostgreSQL binary missing: $bin"
+        }
+    }
+
+    # Persist cluster secrets BEFORE initdb so re-runs never lose or ask for passwords.
+    $PgSuperPlain = Get-OrCreateSecret -Path $SuperSecretFile -Length 28
+    $DbPassword = Get-OrCreateSecret -Path $AppSecretFile -Length 28
+
+    # 3. Initialize private PostgreSQL cluster if not already initialized.
+    $PgVersionFile = Join-Path $PgDataDir "PG_VERSION"
+    if (-not (Test-Path $PgVersionFile)) {
+        Write-SetupLog "Initializing private PostgreSQL cluster at $PgDataDir..."
+        if (-not (Test-Path $PgDataDir)) {
+            New-Item -ItemType Directory -Path $PgDataDir -Force | Out-Null
         }
 
-        Write-Host "Configuring PostgreSQL role '$DbUser' and database '$DbName'..."
-        $roleExists = & $PsqlExe -h $PgHost -p $PgPort -U $PgSuperUser -d postgres -tAc "SELECT 1 FROM pg_roles WHERE rolname = '$DbUser';"
-        if (($roleExists | Out-String).Trim() -eq "1") {
+        $PwFile = Join-Path $DataDir ".initdb-pw.tmp"
+        [System.IO.File]::WriteAllText($PwFile, $PgSuperPlain, [System.Text.UTF8Encoding]::new($false))
+        Protect-SecretFile $PwFile
+        try {
+            & $InitDbExe -D "$PgDataDir" -U $PgSuperUser -A scram-sha-256 --pwfile="$PwFile" --encoding=UTF8 --locale=C | Out-File -FilePath $LogFile -Append -Encoding utf8
+            if ($LASTEXITCODE -ne 0) {
+                throw "initdb.exe failed with exit code $LASTEXITCODE."
+            }
+        } finally {
+            Remove-Item -Path $PwFile -Force -ErrorAction SilentlyContinue
+        }
+
+        # Configure isolated localhost-only listener on dedicated port 5439 + UTC timezone.
+        $ConfPath = Join-Path $PgDataDir "postgresql.conf"
+        $confExtras = @"
+
+# --- Managed by patient-adt setup ---
+listen_addresses = '127.0.0.1'
+port = $PgPort
+timezone = 'UTC'
+log_timezone = 'UTC'
+logging_collector = on
+log_directory = 'log'
+log_filename = 'postgresql-%Y-%m-%d.log'
+log_rotation_age = 1d
+log_truncate_on_rotation = on
+"@
+        Add-Content -Path $ConfPath -Value $confExtras -Encoding ascii
+        Write-SetupLog "Private PostgreSQL cluster initialized cleanly."
+    } else {
+        Write-SetupLog "Existing private PostgreSQL cluster detected at $PgDataDir — preserving data."
+    }
+
+    # Grant NETWORK SERVICE (S-1-5-20) full control on pgdata and read/exec on pgsql binaries.
+    icacls.exe "$PgDataDir" /grant "*S-1-5-20:(OI)(CI)F" /T | Out-Null
+    icacls.exe "$PgDir" /grant "*S-1-5-20:(OI)(CI)RX" /T | Out-Null
+
+    # 4. Register (or refresh) the dedicated PostgreSQL Windows Service.
+    $ExistingDbSvc = Get-Service -Name $DbServiceName -ErrorAction SilentlyContinue
+    if ($ExistingDbSvc) {
+        if ($ExistingDbSvc.Status -eq "Running") {
+            Write-SetupLog "Stopping existing $DbServiceName service before refresh..."
+            Stop-Service -Name $DbServiceName -Force
+            Start-Sleep -Seconds 2
+        }
+        & $PgCtlExe unregister -N $DbServiceName | Out-Null
+        Start-Sleep -Seconds 1
+    }
+
+    Write-SetupLog "Registering Windows Service '$DbServiceName'..."
+    & $PgCtlExe register -N $DbServiceName -U "NT AUTHORITY\NETWORK SERVICE" -D "$PgDataDir" -S auto -o "-p $PgPort" | Out-File -FilePath $LogFile -Append -Encoding utf8
+    if ($LASTEXITCODE -ne 0) {
+        throw "pg_ctl register failed with exit code $LASTEXITCODE."
+    }
+    sc.exe description $DbServiceName "Private PostgreSQL 16 database engine for patient-adt" | Out-Null
+    sc.exe failure $DbServiceName reset= 86400 actions= restart/5000/restart/5000/restart/5000 | Out-Null
+    sc.exe failureflag $DbServiceName 1 | Out-Null
+
+    Start-Service -Name $DbServiceName
+    Write-SetupLog "Waiting for PostgreSQL service '$DbServiceName' on port $PgPort..."
+    if (-not (Wait-PgReady -PsqlExe $PsqlExe -Port $PgPort -User $PgSuperUser -Password $PgSuperPlain -TimeoutSeconds 40)) {
+        throw "PostgreSQL service did not become ready on 127.0.0.1:$PgPort."
+    }
+
+    # 5. Ensure dedicated app role and database exist.
+    $env:PGPASSWORD = $PgSuperPlain
+    try {
+        $roleExists = (& $PsqlExe -h $PgHost -p $PgPort -U $PgSuperUser -d postgres -tAc "SELECT 1 FROM pg_roles WHERE rolname = '$DbUser';" | Out-String).Trim()
+        if ($roleExists -eq "1") {
             & $PsqlExe -h $PgHost -p $PgPort -U $PgSuperUser -d postgres -v ON_ERROR_STOP=1 -c "ALTER ROLE $DbUser WITH LOGIN PASSWORD '$DbPassword';" | Out-Null
         } else {
             & $PsqlExe -h $PgHost -p $PgPort -U $PgSuperUser -d postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE $DbUser WITH LOGIN PASSWORD '$DbPassword';" | Out-Null
         }
-        if ($LASTEXITCODE -ne 0) { throw "Failed to create or update PostgreSQL role '$DbUser'." }
+        if ($LASTEXITCODE -ne 0) { throw "Failed to configure role '$DbUser'." }
 
-        $dbExists = & $PsqlExe -h $PgHost -p $PgPort -U $PgSuperUser -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '$DbName';"
-        if (($dbExists | Out-String).Trim() -ne "1") {
+        $dbExists = (& $PsqlExe -h $PgHost -p $PgPort -U $PgSuperUser -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '$DbName';" | Out-String).Trim()
+        if ($dbExists -ne "1") {
             & $PsqlExe -h $PgHost -p $PgPort -U $PgSuperUser -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE $DbName OWNER $DbUser;" | Out-Null
-            if ($LASTEXITCODE -ne 0) { throw "Failed to create PostgreSQL database '$DbName'." }
+            if ($LASTEXITCODE -ne 0) { throw "Failed to create database '$DbName'." }
         }
     } finally {
         Remove-Item Env:\PGPASSWORD -ErrorAction SilentlyContinue
     }
+    Write-SetupLog "Database '$DbName' and role '$DbUser' ready."
 
-    $DatabaseUrl = "postgres://${DbUser}:${DbPassword}@${PgHost}:${PgPort}/${DbName}"
-    $LogsDir = Join-Path $InstallDir "logs"
-    $BackupDir = Join-Path $InstallDir "backups"
-    $UpdatesDir = Join-Path $InstallDir "updates"
+    # 6. Write .env in ProgramData\patient-adt (preserve existing settings on upgrade).
+    if (-not (Test-Path $EnvFile)) {
+        $DatabaseUrl = "postgres://${DbUser}:${DbPassword}@${PgHost}:${PgPort}/${DbName}"
+        $LogsDir = Join-Path $DataDir "logs"
+        $BackupDir = Join-Path $DataDir "backups"
+        $UpdatesDir = Join-Path $DataDir "updates"
 
-    $envLines = @(
-        "DATABASE_URL=$DatabaseUrl",
-        "BIND_ADDR=0.0.0.0",
-        "PORT=$HttpPort",
-        "DISCOVERY_ENABLED=true",
-        "DISCOVERY_PORT=$DiscoveryPort",
-        "MIN_SUPPORTED_CLIENT_VERSION=0.1.0",
-        "SESSION_TTL_HOURS=16",
-        "LOGS_DIR=$LogsDir",
-        "RUST_LOG=patient_adt_server=info,tower_http=info",
-        "UPDATES_DIR=$UpdatesDir",
-        "BACKUP_ENABLED=true",
-        "BACKUP_DIR=$BackupDir",
-        "BACKUP_RETENTION_DAYS=30",
-        "BACKUP_DAILY_HOUR_UTC=2",
-        "PG_DUMP_PATH=$PgDumpExe"
-    )
-    [System.IO.File]::WriteAllLines($EnvFile, $envLines, [System.Text.UTF8Encoding]::new($false))
-    Write-Host "Created '$EnvFile'."
-}
-
-# 2. Run idempotent migrations & initial seed (safe to re-run on upgrades)
-Write-Host "Running patient-adt-seed.exe..."
-Push-Location $InstallDir
-try {
-    if ($GeneratedAdminPassword) {
-        $env:SEED_ADMIN_PASSWORD = $GeneratedAdminPassword
+        $envLines = @(
+            "DATABASE_URL=$DatabaseUrl",
+            "BIND_ADDR=0.0.0.0",
+            "PORT=$HttpPort",
+            "DISCOVERY_ENABLED=true",
+            "DISCOVERY_PORT=$DiscoveryPort",
+            "MIN_SUPPORTED_CLIENT_VERSION=0.1.0",
+            "SESSION_TTL_HOURS=16",
+            "LOGS_DIR=$LogsDir",
+            "RUST_LOG=patient_adt_server=info,tower_http=info",
+            "UPDATES_DIR=$UpdatesDir",
+            "BACKUP_ENABLED=true",
+            "BACKUP_DIR=$BackupDir",
+            "BACKUP_RETENTION_DAYS=30",
+            "BACKUP_DAILY_HOUR_UTC=2",
+            "PG_DUMP_PATH=$PgDumpExe"
+        )
+        [System.IO.File]::WriteAllLines($EnvFile, $envLines, [System.Text.UTF8Encoding]::new($false))
+        Protect-SecretFile $EnvFile
+        Write-SetupLog "Created configuration file at $EnvFile."
+    } else {
+        Write-SetupLog "Preserved existing configuration file at $EnvFile."
     }
-    & $SeedExe
-    if ($LASTEXITCODE -ne 0) {
-        throw "patient-adt-seed.exe failed with exit code $LASTEXITCODE."
-    }
-} finally {
-    Remove-Item Env:\SEED_ADMIN_PASSWORD -ErrorAction SilentlyContinue
-    Pop-Location
-}
 
-# 3. Register auto-restarting Windows Service and Firewall rules
-& $ServiceScript -ServerExe $ServerExe -ServiceName $ServiceName -HttpPort $HttpPort -DiscoveryPort $DiscoveryPort
+    # 7. Register auto-restarting patient-adt-server Windows Service (dependent on DB service) + LocalSubnet Firewall.
+    & $ServiceScript `
+        -ServerExe $ServerExe `
+        -EnvFile $EnvFile `
+        -ServiceName $ServiceName `
+        -DependOnService $DbServiceName `
+        -HttpPort $HttpPort `
+        -DiscoveryPort $DiscoveryPort | Out-File -FilePath $LogFile -Append -Encoding utf8
 
-# 4. Verify health endpoint
-Write-Host "Checking server health..."
-$healthy = $false
-for ($i = 0; $i -lt 20; $i++) {
-    try {
-        $resp = Invoke-RestMethod -Uri "http://127.0.0.1:$HttpPort/api/v1/health" -TimeoutSec 2
-        if ($resp.db_connected -eq $true) {
-            $healthy = $true
-            break
+    # 8. Verify GET /api/v1/health responds cleanly.
+    $healthy = $false
+    for ($i = 0; $i -lt 25; $i++) {
+        try {
+            $resp = Invoke-RestMethod -Uri "http://127.0.0.1:$HttpPort/api/v1/health" -TimeoutSec 2
+            if ($resp.db_connected -eq $true) {
+                $healthy = $true
+                break
+            }
+        } catch {
+            Start-Sleep -Milliseconds 500
         }
-    } catch {
-        Start-Sleep -Milliseconds 500
     }
-}
 
-Write-Host ""
-Write-Host "============================================================"
-if ($healthy) {
-    Write-Host "patient-adt-server is running and connected to PostgreSQL." -ForegroundColor Green
-} else {
-    Write-Warning "Service installed, but /api/v1/health did not confirm DB connectivity yet. Check logs in '$InstallDir\logs'."
-}
-$ips = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
-    Where-Object { $_.IPAddress -notlike "127.*" -and $_.IPAddress -notlike "169.254.*" } |
-    Select-Object -ExpandProperty IPAddress
-Write-Host "Local URL:  http://127.0.0.1:$HttpPort"
-if ($ips) {
-    Write-Host "LAN URL(s): $(($ips | ForEach-Object { "http://${_}:$HttpPort" }) -join ', ')"
-}
-Write-Host "Logs:       $(Join-Path $InstallDir 'logs')"
-Write-Host "Backups:    $(Join-Path $InstallDir 'backups')"
-Write-Host "Updates:    $(Join-Path $InstallDir 'updates')"
-if ($GeneratedAdminPassword) {
-    Write-Host ""
-    Write-Host "INITIAL ADMIN ACCOUNT (save this now — you MUST change it on first login):" -ForegroundColor Yellow
-    Write-Host "  Username: admin"
-    Write-Host "  Password: $GeneratedAdminPassword"
-}
-Write-Host "============================================================"
+    if (-not $healthy) {
+        throw "Service '$ServiceName' started, but /api/v1/health did not confirm DB connectivity."
+    }
 
-if ($PauseAtEnd) {
-    Write-Host ""
-    [void](Read-Host -Prompt "Press Enter to close this window")
+    Write-SetupLog "SUCCESS: patient-adt-server is healthy and listening on port $HttpPort (UDP discovery $DiscoveryPort)."
+    exit 0
+} catch {
+    Write-SetupLog "ERROR: $($_.Exception.Message)"
+    Write-SetupLog $_.ScriptStackTrace
+    exit 1
 }

@@ -1,18 +1,15 @@
 import { Settings } from "lucide-react";
 import type { ConnectionSnapshot } from "../services/connection";
-import type { PrintMode } from "../types/api";
 
 interface StatusBarProps {
   connection: ConnectionSnapshot | null;
   clientVersion: string;
-  printMode: PrintMode;
   onOpenSettings: () => void;
 }
 
 export function StatusBar({
   connection,
   clientVersion,
-  printMode,
   onOpenSettings,
 }: StatusBarProps) {
   const isOnline = Boolean(connection?.connected);
@@ -22,26 +19,17 @@ export function StatusBar({
       <div className="status-group">
         <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
           <span className={`status-dot ${isOnline ? "online" : "offline"}`} />
-          <strong>
+          <span>
             {isOnline
-              ? `متصل: ${connection?.serverName ?? ""}`
+              ? `متصل بالخادم (${connection?.serverName ?? ""})`
               : "غير متصل بالخادم"}
-          </strong>
-          {isOnline && connection?.latencyMs != null && (
-            <span className="tabular" style={{ color: "var(--color-text-muted)" }}>
-              ({connection.latencyMs}ms)
-            </span>
-          )}
-        </span>
-        <span style={{ color: "var(--color-text-muted)" }}>
-          وضع الطباعة: {printMode === "thermal_80mm" ? "حراري 80mm" : "A4 / A5"}
+          </span>
         </span>
       </div>
 
       <div className="status-group">
         <span className="tabular" style={{ color: "var(--color-text-muted)" }}>
-          إصدار العميل v{clientVersion}
-          {connection?.serverVersion ? ` • الخادم v${connection.serverVersion}` : ""}
+          الإصدار {clientVersion}
         </span>
         <button
           type="button"
@@ -50,7 +38,7 @@ export function StatusBar({
           title="إعدادات الاتصال والطباعة"
         >
           <Settings size={13} />
-          <span>الاتصال</span>
+          <span>الإعدادات</span>
         </button>
       </div>
     </footer>

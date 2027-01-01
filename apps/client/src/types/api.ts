@@ -36,6 +36,7 @@ export interface HealthResponse {
   hospital_name: string;
   show_hospital_name_on_login: boolean;
   db_connected: boolean;
+  setup_required?: boolean;
   server_time_utc: string;
 }
 
@@ -75,6 +76,15 @@ export interface UserSummary {
 export interface LoginRequest {
   username: string;
   password: string;
+}
+
+export interface FirstRunSetupRequest {
+  hospital_name: string;
+  show_hospital_name_on_login: boolean;
+  admin_full_name: string;
+  admin_username: string;
+  admin_password: string;
+  load_starter_data: boolean;
 }
 
 export interface LoginResponse {

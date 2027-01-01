@@ -26,7 +26,7 @@ pub struct Config {
 
 impl Config {
     pub fn from_env() -> Result<Self, String> {
-        let _ = dotenvy::dotenv();
+        load_env_file();
 
         let database_url = std::env::var("DATABASE_URL")
             .map_err(|_| "DATABASE_URL is required (see .env.example)".to_string())?;
@@ -109,6 +109,36 @@ impl Config {
             backup_daily_hour_utc,
             pg_dump_path,
         })
+    }
+}
+
+fn load_env_file() {
+    if let Ok(explicit) = std::env::var("PATIENT_ADT_ENV_FILE")
+        && !explicit.trim().is_empty()
+    {
+        let _ = dotenvy::from_path(explicit.trim());
+        return;
+    }
+
+    if dotenvy::dotenv().is_ok() {
+        return;
+    }
+
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        let beside_exe = dir.join(".env");
+        if beside_exe.is_file() {
+            let _ = dotenvy::from_path(beside_exe);
+        } else {
+            #[cfg(windows)]
+            if let Ok(program_data) = std::env::var("ProgramData") {
+                let data_env = PathBuf::from(program_data).join("patient-adt").join(".env");
+                if data_env.is_file() {
+                    let _ = dotenvy::from_path(data_env);
+                }
+            }
+        }
     }
 }
 

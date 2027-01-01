@@ -73,35 +73,65 @@ jobs:
       - name: Build release server and seed binaries
         run: cargo build --release -p patient-adt-server
 
-      - name: Download official PostgreSQL 16 Windows installer and build all-in-one server setup
+      - name: Prepare trimmed portable PostgreSQL 16 + VC++ runtime and build silent server setup
         shell: pwsh
         env:
           APP_VERSION: ${{ steps.meta.outputs.version }}
         run: |
           $ErrorActionPreference = "Stop"
 
-          # Resolve latest official EnterpriseDB PostgreSQL 16 x64 Windows installer (with verified fallback).
-          $pgUrl = "https://get.enterprisedb.com/postgresql/postgresql-16.16-4-windows-x64.exe"
+          # Resolve latest official EnterpriseDB PostgreSQL 16 x64 portable binaries ZIP (with verified fallback).
+          $pgZipUrl = "https://get.enterprisedb.com/postgresql/postgresql-16.16-4-windows-x64-binaries.zip"
           try {
             $page = Invoke-WebRequest -Uri "https://www.enterprisedb.com/downloads/postgres-postgresql-downloads" -UseBasicParsing -TimeoutSec 20
-            $foundUrls = @(
+            $foundExes = @(
               [regex]::Matches($page.Content, 'https://get\.enterprisedb\.com/postgresql/postgresql-16\.[0-9]+-[0-9]+-windows-x64\.exe') |
                 ForEach-Object { $_.Value } | Sort-Object -Unique
             )
-            if ($foundUrls.Count -gt 0) {
-              $pgUrl = $foundUrls[-1]
+            if ($foundExes.Count -gt 0) {
+              $candidate = $foundExes[-1] -replace '\.exe$', '-binaries.zip'
+              $head = Invoke-WebRequest -Uri $candidate -Method Head -UseBasicParsing -TimeoutSec 15
+              if ($head.StatusCode -eq 200) {
+                $pgZipUrl = $candidate
+              }
             }
           } catch {
-            Write-Warning "Could not scrape EDB download page; falling back to $pgUrl"
+            Write-Warning "Could not dynamically probe latest PG16 binaries ZIP; using fallback $pgZipUrl"
           }
 
-          $pgFileName = Split-Path -Leaf $pgUrl
-          $pgOut = Join-Path $env:RUNNER_TEMP $pgFileName
-          Write-Host "Downloading $pgUrl -> $pgOut"
-          Invoke-WebRequest -Uri $pgUrl -OutFile $pgOut -TimeoutSec 300
-          $pgSize = (Get-Item $pgOut).Length
-          if ($pgSize -lt 100MB) {
-            throw "Downloaded PostgreSQL installer looks truncated ($pgSize bytes)."
+          $pgZipOut = Join-Path $env:RUNNER_TEMP "postgresql-16-windows-x64-binaries.zip"
+          Write-Host "Downloading $pgZipUrl -> $pgZipOut"
+          Invoke-WebRequest -Uri $pgZipUrl -OutFile $pgZipOut -TimeoutSec 300
+          if ((Get-Item $pgZipOut).Length -lt 100MB) {
+            throw "Downloaded PostgreSQL binaries ZIP looks truncated."
+          }
+
+          $pgExtract = Join-Path $env:RUNNER_TEMP "pg-extract"
+          if (Test-Path $pgExtract) { Remove-Item -Recurse -Force $pgExtract }
+          Expand-Archive -Path $pgZipOut -DestinationPath $pgExtract -Force
+
+          # Trim out pgAdmin 4, StackBuilder, docs, headers, and debug symbols — keep only core runtime.
+          $pgPortable = Join-Path (Get-Location).Path "target\pgsql-portable"
+          if (Test-Path $pgPortable) { Remove-Item -Recurse -Force $pgPortable }
+          New-Item -ItemType Directory -Path $pgPortable -Force | Out-Null
+
+          foreach ($folder in @("bin", "lib", "share")) {
+            $src = Join-Path $pgExtract "pgsql\$folder"
+            if (-not (Test-Path $src)) { throw "Expected folder missing in PostgreSQL archive: $src" }
+            Copy-Item -Path $src -Destination (Join-Path $pgPortable $folder) -Recurse -Force
+          }
+
+          foreach ($required in @("initdb.exe", "pg_ctl.exe", "psql.exe", "pg_dump.exe", "pg_restore.exe")) {
+            $p = Join-Path $pgPortable "bin\$required"
+            if (-not (Test-Path $p)) { throw "Required PostgreSQL binary missing after trim: $p" }
+          }
+
+          # Bundle Microsoft VC++ 2015-2022 Redistributable x64 (installed silently only if missing on target PC).
+          $vcRedist = Join-Path (Get-Location).Path "target\vc_redist.x64.exe"
+          Write-Host "Downloading vc_redist.x64.exe -> $vcRedist"
+          Invoke-WebRequest -Uri "https://aka.ms/vs/17/release/vc_redist.x64.exe" -OutFile $vcRedist -TimeoutSec 180
+          if ((Get-Item $vcRedist).Length -lt 10MB) {
+            throw "Downloaded vc_redist.x64.exe looks truncated."
           }
 
           $iscc = Get-Command ISCC.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
@@ -117,7 +147,11 @@ jobs:
           }
 
           $innoDir = Split-Path -Parent $iscc
-          $extraArgs = @("/DAppVersion=$env:APP_VERSION", "/DPgInstallerPath=$pgOut")
+          $extraArgs = @(
+            "/DAppVersion=$env:APP_VERSION",
+            "/DPgPortableDir=$pgPortable",
+            "/DVcRedistPath=$vcRedist"
+          )
           if (Test-Path (Join-Path $innoDir "Languages\Arabic.isl")) {
             $extraArgs += "/DUseArabic"
             Write-Host "Using Arabic.isl for Inno Setup wizard."
@@ -149,20 +183,27 @@ jobs:
 
             ## دخول وخروج المرضى — الإصدار `${{ steps.meta.outputs.tag }}`
 
-            اختر الملف المناسب حسب الجهاز:
+            ### التحميل الموصى به (ملف واحد مضغوط يشمل كل شيء)
+            - **[تحميل الحزمة الكاملة — `patient-adt-${{ steps.meta.outputs.tag }}-windows-bundle.zip`](https://github.com/${{ github.repository }}/releases/download/${{ steps.meta.outputs.tag }}/patient-adt-${{ steps.meta.outputs.tag }}-windows-bundle.zip)**
+              تحتوي على مثبّت **الخادم المركزي** ومثبّت **تطبيق الاستقبال** وتعليمات سريعة بالعربية (تعمل دون إنترنت).
 
-            ### 1) الجهاز الرئيسي (الخادم — يُثبّت مرة واحدة فقط)
-            - حمّل **`patient-adt-server-setup.exe`** وشغّله بصلاحيات المسؤول؛ يثبّت الخادم وقاعدة البيانات ويهيئ الإعدادات تلقائيًا دون إنترنت.
+            ### التحميل المنفصل (عند تحديث جهاز واحد فقط)
+            | الجهاز | الملف |
+            |---|---|
+            | الجهاز الرئيسي (الخادم — يُثبّت مرة واحدة) | [`patient-adt-server-setup.exe`](https://github.com/${{ github.repository }}/releases/download/${{ steps.meta.outputs.tag }}/patient-adt-server-setup.exe) |
+            | أجهزة الاستقبال والطوارئ | [`patient-adt_${{ steps.meta.outputs.version }}_x64-setup.exe`](https://github.com/${{ github.repository }}/releases/download/${{ steps.meta.outputs.tag }}/patient-adt_${{ steps.meta.outputs.version }}_x64-setup.exe) |
 
-            ### 2) أجهزة الاستقبال والطوارئ (كل جهاز موظف)
-            - حمّل **`patient-adt_${{ steps.meta.outputs.version }}_x64-setup.exe`** وثبّته مباشرةً (يعمل دون إنترنت على Windows 10 و11).
+            ### طريقة التشغيل السريعة
+            1. فك الضغط وشغّل `patient-adt-server-setup.exe` على الجهاز الرئيسي (تثبيت صامت دون إنترنت ودون نوافذ PowerShell).
+            2. شغّل `patient-adt_${{ steps.meta.outputs.version }}_x64-setup.exe` على كل جهاز استقبال.
+            3. افتح التطبيق واتبع **معالج الإعداد الأولي** لكتابة اسم المستشفى وإنشاء حساب مدير النظام.
 
             <details>
-            <summary>ملفات وملاحظات فنية لمدير النظام</summary>
+            <summary>ملفات فنية لمسؤول النظام</summary>
 
-            - **الترقية السريعة أو التثبيت اليدوي:** `patient-adt-server.exe`، `patient-adt-seed.exe`، `setup-server.ps1`، `install-server-service.ps1`، `uninstall-server-service.ps1`، `server-SHA256SUMS.txt`.
-            - **التحديث التلقائي دون إنترنت داخل الشبكة المحلية:** انسخ `latest.json` وحزمة العميل الموقّعة إلى `UPDATES_DIR`؛ يعيد الخادم كتابة روابط التحميل تلقائيًا لعنوان الشبكة الداخلية.
-            - **ملاحظة Windows عند التشغيل الأول:** إن ظهرت رسالة أمان مؤقتة، اضغط **More info** ثم **Run anyway** بعد التحقق من البصمة إن لزم.
+            - **أدوات التثبيت اليدوي والترقية السريعة للخادم:** [`patient-adt-manual-server.zip`](https://github.com/${{ github.repository }}/releases/download/${{ steps.meta.outputs.tag }}/patient-adt-manual-server.zip)
+            - **التحديث التلقائي دون إنترنت داخل الشبكة المحلية:** انسخ `latest.json` وحزمة العميل الموقّعة (`.exe`) إلى مجلد `UPDATES_DIR`؛ يعيد الخادم كتابة روابط التحميل تلقائيًا لعنوان الشبكة الداخلية.
+            - **ملاحظة Windows:** إذا ظهرت رسالة Windows SmartScreen عند التشغيل الأول لملف `.exe` غير الموقّع بشهادة مدفوعة، اضغط **More info** ثم **Run anyway**.
             - راجع [دليل التشغيل](https://github.com/${{ github.repository }}/blob/main/docs/RUNBOOK.md) و[سجل التغييرات](https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md).
             </details>
 
@@ -174,44 +215,96 @@ jobs:
           releaseAssetNamePattern: "patient-adt_[version]_[arch][setup][ext]"
           generateReleaseNotes: true
 
-      - name: Generate SHA-256 checksums, fix latest.json URLs, attach server assets, and publish release
+      - name: Package unified Windows bundle, manual server zip, fix latest.json URLs, and publish release
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
           REPO: ${{ github.repository }}
         run: |
           $ErrorActionPreference = "Stop"
 
-          $assets = @(
-            "target/installer/patient-adt-server-setup.exe",
-            "target/release/patient-adt-server.exe",
-            "target/release/patient-adt-seed.exe",
-            "scripts/windows/setup-server.ps1",
-            "scripts/windows/install-server-service.ps1",
-            "scripts/windows/uninstall-server-service.ps1"
-          )
-
-          $checksumFile = "server-SHA256SUMS.txt"
-          $lines = foreach ($file in $assets) {
-            $hash = (Get-FileHash -Algorithm SHA256 -Path $file).Hash.ToLowerInvariant()
-            $name = Split-Path -Leaf $file
-            "$hash  $name"
-          }
-          $lines | Set-Content -Encoding ascii $checksumFile
-
-          gh release upload $env:TAG @assets $checksumFile --clobber
-
-          # Replace draft-only api.github.com asset URLs in latest.json with canonical public download URLs
-          # so both online clients and offline LAN rewriting (which extracts the filename) work reliably.
           $releaseJson = gh release view $env:TAG --json assets | ConvertFrom-Json
           $clientAsset = $releaseJson.assets | Where-Object { $_.name -match '^patient-adt_.*setup\.exe$' } | Select-Object -First 1
           if (-not $clientAsset) {
             throw "Could not find uploaded client setup EXE in release $env:TAG"
           }
 
+          $workDir = Join-Path $env:RUNNER_TEMP "release-packages"
+          if (Test-Path $workDir) { Remove-Item -Recurse -Force $workDir }
+          New-Item -ItemType Directory -Force -Path $workDir | Out-Null
+
+          # Download client setup EXE so we can include it inside the unified offline ZIP bundle.
+          gh release download $env:TAG -p $clientAsset.name -D $workDir --clobber
+          $clientExePath = Join-Path $workDir $clientAsset.name
+          $serverSetupPath = "target/installer/patient-adt-server-setup.exe"
+
+          # 1) Build unified single-click hospital bundle ZIP (NoCompression since both EXEs are already LZMA-packed).
+          $bundleStage = Join-Path $workDir "bundle-stage"
+          New-Item -ItemType Directory -Force -Path $bundleStage | Out-Null
+          Copy-Item $serverSetupPath -Destination (Join-Path $bundleStage "patient-adt-server-setup.exe")
+          Copy-Item $clientExePath -Destination (Join-Path $bundleStage $clientAsset.name)
+
+          $readmeLines = @(
+            "دخول وخروج المرضى (patient-adt) - الإصدار $($env:TAG)",
+            "==========================================================",
+            "",
+            "1) على الجهاز الرئيسي فقط: شغّل ملف patient-adt-server-setup.exe (يتثبّت بصمت دون إنترنت).",
+            "2) على كل جهاز استقبال/طوارئ: شغّل ملف $($clientAsset.name).",
+            "3) افتح تطبيق «دخول وخروج المرضى» وأكمل معالج الإعداد الأولي (اسم المستشفى وحساب مدير النظام).",
+            "",
+            "ملاحظة: إن ظهرت رسالة حماية Windows عند أول تشغيل، اضغط More info ثم Run anyway.",
+            "سجل تثبيت الخادم (عند الحاجة): C:\ProgramData\patient-adt\logs\setup.log"
+          )
+          [System.IO.File]::WriteAllLines(
+            (Join-Path $bundleStage "README-AR.txt"),
+            $readmeLines,
+            [System.Text.UTF8Encoding]::new($true)
+          )
+
+          $bundleChecksums = @(
+            "patient-adt-server-setup.exe",
+            $clientAsset.name
+          ) | ForEach-Object {
+            $h = (Get-FileHash -Algorithm SHA256 -Path (Join-Path $bundleStage $_)).Hash.ToLowerInvariant()
+            "$h  $_"
+          }
+          $bundleChecksums | Set-Content -Encoding ascii (Join-Path $bundleStage "SHA256SUMS.txt")
+
+          $bundleZip = Join-Path $workDir "patient-adt-$($env:TAG)-windows-bundle.zip"
+          Compress-Archive -Path "$bundleStage\*" -DestinationPath $bundleZip -CompressionLevel NoCompression -Force
+
+          # 2) Pack loose IT-admin server binaries & scripts into ONE zip to keep GitHub Release assets clean.
+          $manualStage = Join-Path $workDir "manual-server-stage"
+          New-Item -ItemType Directory -Force -Path $manualStage | Out-Null
+          $manualSources = @(
+            "target/release/patient-adt-server.exe",
+            "target/release/patient-adt-seed.exe",
+            "scripts/windows/setup-server.ps1",
+            "scripts/windows/install-server-service.ps1",
+            "scripts/windows/uninstall-server-service.ps1",
+            ".env.example"
+          )
+          foreach ($src in $manualSources) {
+            Copy-Item $src -Destination (Join-Path $manualStage (Split-Path -Leaf $src))
+          }
+          $manualChecksums = Get-ChildItem -Path $manualStage -File | Sort-Object Name | ForEach-Object {
+            $h = (Get-FileHash -Algorithm SHA256 -Path $_.FullName).Hash.ToLowerInvariant()
+            "$h  $($_.Name)"
+          }
+          $manualChecksums | Set-Content -Encoding ascii (Join-Path $manualStage "SHA256SUMS.txt")
+
+          $manualZip = Join-Path $workDir "patient-adt-manual-server.zip"
+          Compress-Archive -Path "$manualStage\*" -DestinationPath $manualZip -CompressionLevel Optimal -Force
+
+          # Upload only clean top-level assets (6 total including tauri-action client EXE, .sig, and latest.json).
+          gh release upload $env:TAG $bundleZip $serverSetupPath $manualZip --clobber
+
+          # Replace draft-only api.github.com asset URLs in latest.json with canonical public download URLs
+          # so both online clients and offline LAN rewriting (which extracts the filename) work reliably.
           $canonicalUrl = "https://github.com/$env:REPO/releases/download/$env:TAG/$($clientAsset.name)"
-          $manifestDir = Join-Path $env:RUNNER_TEMP "manifest-fix"
+          $manifestDir = Join-Path $workDir "manifest-fix"
           New-Item -ItemType Directory -Force -Path $manifestDir | Out-Null
           gh release download $env:TAG -p "latest.json" -D $manifestDir --clobber
 
@@ -228,7 +321,7 @@ jobs:
           [System.IO.File]::WriteAllText($manifestPath, $manifestJson, [System.Text.UTF8Encoding]::new($false))
           gh release upload $env:TAG $manifestPath --clobber
 
-          # Atomically publish only after every server, client, checksum, and manifest asset is attached.
+          # Atomically publish only after every bundle, installer, signature, and manifest asset is attached.
           gh release edit $env:TAG --draft=false --latest
 
   update-pages:

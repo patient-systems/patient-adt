@@ -227,6 +227,12 @@ pub async fn count_active_admins(pool: &PgPool) -> Result<i64, sqlx::Error> {
     .await
 }
 
+pub async fn count_all_users(pool: &PgPool) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM users")
+        .fetch_one(pool)
+        .await
+}
+
 pub async fn delete_expired_sessions(pool: &PgPool) -> Result<u64, sqlx::Error> {
     let res = sqlx::query("DELETE FROM user_sessions WHERE expires_at <= NOW()")
         .execute(pool)

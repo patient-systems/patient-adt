@@ -24,7 +24,9 @@ backups/
 *.sql.gz
 *.bak
 
-# OS / Editors
+# OS / Editors / Python
+__pycache__/
+*.pyc
 .DS_Store
 Thumbs.db
 Desktop.ini

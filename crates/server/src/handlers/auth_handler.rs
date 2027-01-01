@@ -2,8 +2,8 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use patient_adt_shared::{
-    ChangePasswordRequest, CreateUserRequest, LoginRequest, LoginResponse, UpdateUserRequest,
-    UserSummary,
+    ChangePasswordRequest, CreateUserRequest, FirstRunSetupRequest, LoginRequest, LoginResponse,
+    UpdateUserRequest, UserSummary,
 };
 use uuid::Uuid;
 
@@ -11,6 +11,14 @@ use crate::error::AppResult;
 use crate::middleware::{AdminUser, AuthUser};
 use crate::services::auth_service;
 use crate::state::AppState;
+
+pub async fn first_run_setup(
+    State(state): State<AppState>,
+    Json(req): Json<FirstRunSetupRequest>,
+) -> AppResult<(StatusCode, Json<LoginResponse>)> {
+    let res = auth_service::initialize_first_run(&state, req).await?;
+    Ok((StatusCode::CREATED, Json(res)))
+}
 
 pub async fn login(
     State(state): State<AppState>,

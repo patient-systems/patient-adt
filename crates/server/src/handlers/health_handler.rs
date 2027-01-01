@@ -3,7 +3,7 @@ use axum::extract::State;
 use patient_adt_shared::{API_PREFIX_V1, APP_DISPLAY_NAME_AR, APP_TECHNICAL_NAME, HealthResponse};
 use time::OffsetDateTime;
 
-use crate::repositories::settings_repo;
+use crate::repositories::{auth_repo, settings_repo};
 use crate::state::AppState;
 
 pub async fn health(State(state): State<AppState>) -> Json<HealthResponse> {
@@ -11,6 +11,15 @@ pub async fn health(State(state): State<AppState>) -> Json<HealthResponse> {
         .fetch_one(&state.pool)
         .await
         .is_ok();
+
+    let setup_required = if db_connected {
+        auth_repo::count_all_users(&state.pool)
+            .await
+            .map(|count| count == 0)
+            .unwrap_or(false)
+    } else {
+        false
+    };
 
     let (hospital_name, show_hospital_name_on_login) =
         match settings_repo::get_settings(&state.pool).await {
@@ -29,6 +38,7 @@ pub async fn health(State(state): State<AppState>) -> Json<HealthResponse> {
         hospital_name,
         show_hospital_name_on_login,
         db_connected,
+        setup_required,
         server_time_utc: OffsetDateTime::now_utc(),
     })
 }

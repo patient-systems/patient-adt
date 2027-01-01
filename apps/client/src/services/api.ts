@@ -8,6 +8,7 @@ import type {
   CreateAdmissionRequest,
   CreateUserRequest,
   DuplicateCheckResponse,
+  FirstRunSetupRequest,
   LoginResponse,
   MasterDataBundle,
   NamedMasterItem,
@@ -130,6 +131,12 @@ export function createApiClient(hooks: ApiClientHooks) {
   }
 
   return {
+    firstRunSetup: (payload: FirstRunSetupRequest) =>
+      request<LoginResponse>("/api/v1/setup/initialize", {
+        method: "POST",
+        body: JSON.stringify(payload),
+        skipAuthError: true,
+      }),
     login: (username: string, password: string) =>
       request<LoginResponse>("/api/v1/auth/login", {
         method: "POST",

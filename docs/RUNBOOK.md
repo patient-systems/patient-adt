@@ -2,28 +2,29 @@
 
 مرجع عملي لتشغيل النظام في بيئة المستشفى على Windows 10/11. لأسماء وتفاصيل متغيرات البيئة راجع [`.env.example`](../.env.example) كمصدر وحيد للحقيقة.
 
-## 1. تثبيت الخادم لأول مرة (دون إنترنت بالكامل)
+## 1. تثبيت الخادم لأول مرة (دون إنترنت بالكامل وبلا نوافذ PowerShell)
 
 الطريقة الموصى بها لمعظم المستشفيات والعيادات:
 
 1. حمّل **`patient-adt-server-setup.exe`** من إصدار GitHub على الجهاز المركزي وشغّله بنقرة مزدوجة (بصلاحيات Administrator).
-2. يتولى المعالج تلقائيًا:
-   - تثبيت ملفات الخادم و**PostgreSQL** المضمّن دون إنترنت (أو اكتشاف PostgreSQL إذا كان مثبّتًا مسبقًا).
-   - إنشاء المستخدم وقاعدة البيانات وتوليد `.env` بكلمات مرور عشوائية قوية (دون الكتابة فوق `.env` موجود عند الترقية).
-   - تشغيل `patient-adt-seed.exe`، تسجيل خدمة Windows مع إعادة التشغيل التلقائي وقواعد الجدار الناري (`Private,Domain`)، وفحص `/api/v1/health`.
-3. احفظ كلمة مرور حساب `admin` الأولية التي تظهر **مرة واحدة** في نافذة الإكمال؛ يُجبر النظام على تغييرها عند أول دخول.
+2. يتولى المعالج بصمت تام (دون فتح أي نافذة PowerShell أو طلب كلمة مرور قاعدة بيانات):
+   - تثبيت مكتبة Visual C++ Runtime فقط إذا كانت مفقودة.
+   - تهيئة عنقود **PostgreSQL 16 محمول ومعزول** داخل `C:\ProgramData\patient-adt\pgdata` على المنفذ **`5439`** كخدمة `patient-adt-postgres` (لا يتعارض مع أي PostgreSQL آخر على `5432`).
+   - حفظ الإعدادات والأسرار داخل `C:\ProgramData\patient-adt\.env` (محمية لـ `SYSTEM` و`Administrators` دون الكتابة فوقها عند الترقية).
+   - تسجيل خدمة `patient-adt-server` مع إعادة التشغيل التلقائي (معتمدة على خدمة قاعدة البيانات) وفتح قواعد الجدار الناري للشبكة المحلية (`LocalSubnet`) على جميع تصنيفات الشبكة (`Private`/`Domain`/`Public`)، وفحص `/api/v1/health`.
+3. بعد اكتمال التثبيت، افتح تطبيق **«دخول وخروج المرضى»** على الجهاز نفسه أو أي جهاز استقبال؛ سيظهر **معالج الإعداد الأولي** تلقائيًا لاختيار **اسم المستشفى** وإنشاء **حساب مدير النظام الأول** بكلمة المرور التي تختارها.
 
 ### العمل دون إنترنت (Offline)
-- **الخادم (`patient-adt-server-setup.exe`):** يتضمن مثبّت PostgreSQL الرسمي داخل الحزمة، ولا يحتاج إنترنت أثناء التثبيت أو التشغيل.
-- **العميل (مثبّت Windows EXE):** يتضمن الخطوط العربية و**Edge WebView2 Offline Installer**، ولا يحتاج إنترنت حتى على أجهزة Windows 10 القديمة.
-- عند إزالة تثبيت الخادم، تُحذف الخدمة وقواعد الجدار الناري فقط بينما تبقى بيانات PostgreSQL و`.env` والنسخ الاحتياطية محفوظةً.
+- **الخادم (`patient-adt-server-setup.exe`):** يتضمن حزمة PostgreSQL 16 المحمولة الرسمية و`vc_redist.x64.exe` داخل الحزمة، ولا يحتاج إنترنت أثناء التثبيت أو التشغيل.
+- **العميل (مثبّت Windows EXE):** يتضمن الخطوط العربية و**Edge WebView2 Offline Installer** (بوضع عرض التقدم/الأخطاء إن احتاج النظام لتثبيته)، ولا يحتاج إنترنت حتى على أجهزة Windows 10 القديمة.
+- عند إزالة تثبيت الخادم، تُحذف الخدمات وقواعد الجدار الناري فقط بينما تبقى بيانات PostgreSQL و`.env` والنسخ الاحتياطية محفوظةً داخل `C:\ProgramData\patient-adt\`.
 
 ## 2. التثبيت اليدوي أو عبر سكريبت (للبيئات المدارة)
 
 للبيئات التي تدير PostgreSQL مركزيًا أو للترقية دون إعادة تنزيل حزمة PostgreSQL:
 
-1. ضع الملفات المنفصلة للخادم في مجلد واحد على الجهاز المركزي وشغّل `setup-server.ps1` بصلاحيات Administrator (ينشئ قاعدة البيانات و`.env` ويشغّل `patient-adt-seed.exe` ويسجّل الخدمة تلقائيًا).
-2. للتحكم الكامل دون السكريبت: أنشئ قاعدة البيانات يدويًا، انسخ [`.env.example`](../.env.example) إلى `.env`، شغّل `patient-adt-seed.exe`، ثم سجّل الخدمة عبر `install-server-service.ps1`.
+1. ضع الملفات المنفصلة للخادم في مجلد واحد، انسخ [`.env.example`](../.env.example) إلى `.env` واضبط `DATABASE_URL` و`PG_DUMP_PATH`.
+2. شغّل `patient-adt-seed.exe` عند الحاجة (أو استخدم معالج الإعداد الأولي من تطبيق العميل)، ثم سجّل الخدمة عبر `install-server-service.ps1`.
 3. تحقق من صحة الخادم (باستبدال المنفذ بقيمة `PORT` في `.env`):
    ```powershell
    Invoke-RestMethod http://127.0.0.1:<PORT>/api/v1/health
@@ -46,15 +47,17 @@
 1. أوقف خدمة الخادم مؤقتًا: `Stop-Service patient-adt-server`.
 2. استعد الملف (Custom format `.dump`):
    ```powershell
-   & "C:\Program Files\PostgreSQL\<version>\bin\pg_restore.exe" `
+   & "C:\Program Files\patient-adt-server\pgsql\bin\pg_restore.exe" `
      --clean --if-exists --no-owner --no-privileges `
-     --host 127.0.0.1 --port 5432 --username patient_adt --dbname patient_adt `
-     "C:\patient-adt-server\backups\patient-adt_YYYYMMDD_HHMMSSZ.dump"
+     --host 127.0.0.1 --port 5439 --username patient_adt --dbname patient_adt `
+     "C:\ProgramData\patient-adt\backups\patient-adt_YYYYMMDD_HHMMSSZ.dump"
    ```
+   *(استخدم منفذ `5432` ومسار PostgreSQL الخارجي إذا كنت لا تستخدم العنقود المضمّن.)*
 3. أعد تشغيل الخدمة: `Start-Service patient-adt-server` ثم تحقق من `/api/v1/health`.
 
 ## 5. فحص السجلات واستكشاف الأعطال
 
-- **سجلات الخادم:** ملفات JSON متداورة يوميًا داخل `LOGS_DIR` باسم `patient-adt-server.log.*`.
+- **سجل تثبيت الخادم:** `C:\ProgramData\patient-adt\logs\setup.log`.
+- **سجلات الخادم:** ملفات JSON متداورة يوميًا داخل `LOGS_DIR` (افتراضيًا `C:\ProgramData\patient-adt\logs\`) باسم `patient-adt-server.log.*`.
 - **سجلات العميل:** داخل مجلد سجلات التطبيق (`%LOCALAPPDATA%\com.hospital.patient-adt\logs\`) إضافةً إلى الأخطاء المُرسلة إلى الخادم.
 - **حالة الخدمة:** `Get-Service patient-adt-server` وEvent Viewer عند فشل الإقلاع.

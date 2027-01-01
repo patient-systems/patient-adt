@@ -34,7 +34,7 @@ pub async fn run_discovery_loop(state: AppState, mut shutdown_rx: watch::Receive
 
     let broadcast_target = SocketAddr::new(IpAddr::V4(Ipv4Addr::BROADCAST), port);
     let mut recv_buf = [0u8; 512];
-    let mut ticker = tokio::time::interval(Duration::from_secs(3));
+    let mut ticker = tokio::time::interval(Duration::from_secs(2));
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
     tracing::info!(port, "LAN UDP discovery listener and beacon active");

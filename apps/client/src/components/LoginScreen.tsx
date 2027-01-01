@@ -50,18 +50,34 @@ export function LoginScreen({
         </div>
 
         {!connection && !connecting && (
-          <div className="banner warning">
+          <div className="banner warning" style={{ flexDirection: "column", alignItems: "stretch", gap: 10 }}>
             <div className="banner-content">
               <WifiOff size={16} />
-              <span>تعذر العثور على الخادم تلقائيًا في الشبكة المحلية.</span>
+              <strong>لم يتم العثور على الخادم تلقائيًا في الشبكة المحلية.</strong>
             </div>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={onOpenSettings}
-            >
-              ضبط الخادم
-            </button>
+            <ul style={{ margin: 0, paddingInlineStart: 20, fontSize: 12.5, lineHeight: 1.7 }}>
+              <li>تأكد من تثبيت وتشغيل الخادم المركزي على الجهاز الرئيسي.</li>
+              <li>تأكد أن الجهازين متصلان بنفس شبكة المستشفى.</li>
+              <li>أو أدخل اسم/عنوان الجهاز الرئيسي يدويًا من الزر أدناه.</li>
+            </ul>
+            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={onRetryConnection}
+                disabled={connecting}
+              >
+                <RefreshCw size={13} />
+                <span>إعادة البحث</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={onOpenSettings}
+              >
+                إدخال عنوان الخادم
+              </button>
+            </div>
           </div>
         )}
 
@@ -85,7 +101,7 @@ export function LoginScreen({
               autoComplete="username"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              placeholder="admin"
+              placeholder="أدخل اسم المستخدم"
               disabled={submitting}
             />
           </div>

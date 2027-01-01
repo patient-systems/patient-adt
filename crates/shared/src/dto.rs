@@ -84,6 +84,18 @@ pub struct LoginRequest {
     pub password: String,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+pub struct FirstRunSetupRequest {
+    pub hospital_name: String,
+    #[serde(default = "default_true")]
+    pub show_hospital_name_on_login: bool,
+    pub admin_full_name: String,
+    pub admin_username: String,
+    pub admin_password: String,
+    #[serde(default = "default_true")]
+    pub load_starter_data: bool,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct UserSummary {
     pub id: Uuid,

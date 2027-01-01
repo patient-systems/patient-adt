@@ -14,6 +14,7 @@ import re
 import sys
 
 SERVER_ASSET_NAMES = (
+    "patient-adt-manual-server.zip",
     "patient-adt-server.exe",
     "patient-adt-seed.exe",
     "setup-server.ps1",
@@ -61,6 +62,11 @@ def build_manifest(raw: dict) -> dict:
     primary_client = client_exe or client_msi
     alt_client = client_msi if (client_exe and client_msi) else None
     server_setup = find_asset(assets, lambda n: n.lower() == "patient-adt-server-setup.exe")
+    bundle_zip = find_asset(
+        assets,
+        lambda n: bool(re.match(r"^patient-adt-.*windows-bundle\.zip$", n, re.I)),
+    )
+    manual_server = find_asset(assets, lambda n: n.lower() == "patient-adt-manual-server.zip")
     checksums = find_asset(assets, lambda n: n.lower().endswith("sha256sums.txt"))
 
     if not primary_client:
@@ -78,6 +84,8 @@ def build_manifest(raw: dict) -> dict:
         "tag_name": tag,
         "html_url": release_url,
         "published_at": published_at,
+        "bundle": normalize_asset(bundle_zip) if bundle_zip else None,
+        "manual_server": normalize_asset(manual_server) if manual_server else None,
         "client": normalize_asset(primary_client),
         "client_alt": normalize_asset(alt_client) if alt_client else None,
         "server": normalize_asset(server_setup),
@@ -100,7 +108,7 @@ def set_tag_href(html_text: str, element_id: str, new_href: str) -> str:
 
 
 def set_tag_inner(html_text: str, tag_name: str, element_id: str, new_inner: str) -> str:
-    pattern = rf'(<{tag_name}\b[^>]*\bid="{re.escape(element_id)}"[^>]*>)[\s\S]*?(</{tag_name}>)'
+    pattern = rf'(<{tag_name}\b[^>]*\bid="{re.escape(element_id)}"[^>]*>)[\s\S]*?(</{tag_name}\s*>)'
     return replace_required(html_text, pattern, rf"\g<1>{new_inner}\g<2>", f"inner#{element_id}")
 
 
@@ -118,12 +126,16 @@ def render_meta(tag: str, size_label: str, suffix: str = "") -> str:
 
 def stamp_index_html(html_text: str, manifest: dict) -> str:
     tag = manifest["tag_name"]
+    bundle = manifest.get("bundle")
     client = manifest["client"]
     server = manifest["server"]
+
+    hero_primary = bundle or client
+    hero_size = format_size(hero_primary["size"])
     client_size = format_size(client["size"])
     server_size = format_size(server["size"])
 
-    html_text = set_tag_href(html_text, "hero-download-btn", client["url"])
+    html_text = set_tag_href(html_text, "hero-download-btn", hero_primary["url"])
     html_text = set_tag_href(html_text, "hero-server-link", server["url"])
     html_text = set_tag_href(html_text, "server-download-btn", server["url"])
     html_text = set_tag_href(html_text, "client-download-btn", client["url"])
@@ -131,17 +143,32 @@ def stamp_index_html(html_text: str, manifest: dict) -> str:
     if manifest["html_url"]:
         html_text = set_tag_href(html_text, "release-page-link", manifest["html_url"])
 
-    html_text = set_tag_inner(
-        html_text,
-        "p",
-        "hero-release-note",
-        render_meta(tag, client_size, "يعمل دون إنترنت"),
-    )
+    if bundle:
+        html_text = set_tag_inner(
+            html_text,
+            "a",
+            "hero-download-btn",
+            "تحميل الحزمة الكاملة (الخادم + الاستقبال)",
+        )
+        html_text = set_tag_inner(
+            html_text,
+            "p",
+            "hero-release-note",
+            render_meta(tag, hero_size, "ملف مضغوط واحد · يعمل دون إنترنت"),
+        )
+    else:
+        html_text = set_tag_inner(
+            html_text,
+            "p",
+            "hero-release-note",
+            render_meta(tag, client_size, "يعمل دون إنترنت"),
+        )
+
     html_text = set_tag_inner(
         html_text,
         "p",
         "release-status",
-        f'لتشغيل النظام في المستشفى تحتاج ملفين فقط (الإصدار <bdi dir="ltr">{html.escape(tag)}</bdi>): تطبيق لكل جهاز استقبال، وخادم واحد يُثبّت مرة واحدة على الجهاز الرئيسي.',
+        f'حمّل الحزمة المضغوطة الكاملة (الإصدار <bdi dir="ltr">{html.escape(tag)}</bdi>) أو اختر الملف المنفصل المناسب لجهازك.',
     )
     html_text = set_tag_inner(html_text, "div", "server-meta", render_meta(tag, server_size))
     html_text = set_tag_inner(html_text, "div", "client-meta", render_meta(tag, client_size))
@@ -149,13 +176,13 @@ def stamp_index_html(html_text: str, manifest: dict) -> str:
         html_text,
         "a",
         "server-download-btn",
-        f'تحميل الخادم المركزي (<bdi dir="ltr">{html.escape(server_size)}</bdi>)' if server_size else "تحميل الخادم المركزي",
+        f'تحميل الخادم فقط (<bdi dir="ltr">{html.escape(server_size)}</bdi>)' if server_size else "تحميل الخادم فقط",
     )
     html_text = set_tag_inner(
         html_text,
         "a",
         "client-download-btn",
-        f'تحميل تطبيق الاستقبال (<bdi dir="ltr">{html.escape(client_size)}</bdi>)' if client_size else "تحميل تطبيق الاستقبال",
+        f'تحميل تطبيق الاستقبال فقط (<bdi dir="ltr">{html.escape(client_size)}</bdi>)' if client_size else "تحميل تطبيق الاستقبال فقط",
     )
     html_text = set_tag_inner(html_text, "bdi", "preview-server-version", html.escape(tag))
 

@@ -77,6 +77,7 @@ export function ServerSettingsModal({
         hospitalName: health.hospital_name,
         showHospitalNameOnLogin: health.show_hospital_name_on_login,
         connected: health.db_connected,
+        setupRequired: Boolean(health.setup_required),
         latencyMs,
         manual: false,
       });
@@ -114,6 +115,7 @@ export function ServerSettingsModal({
         hospitalName: health.hospital_name,
         showHospitalNameOnLogin: health.show_hospital_name_on_login,
         connected: health.db_connected,
+        setupRequired: Boolean(health.setup_required),
         latencyMs,
         manual: true,
       });
@@ -168,29 +170,14 @@ export function ServerSettingsModal({
               onChange={(e) => setServerInput(e.target.value)}
             />
             <span className="field-hint">
-              يُستخدم إذا كانت الشبكة تمنع الاكتشاف التلقائي (VLAN منفصلة).
+              يُستخدم فقط إذا لم يتم العثور على الجهاز الرئيسي تلقائيًا في الشبكة.
             </span>
-          </div>
-
-          <div className="field">
-            <label className="field-label" htmlFor="upd-url">
-              رابط تحديثات مخصص (اختياري)
-            </label>
-            <input
-              id="upd-url"
-              type="text"
-              dir="ltr"
-              className="input"
-              placeholder="يُترك فارغًا للتحديث تلقائيًا من الخادم المحلي"
-              value={updateUrl}
-              onChange={(e) => setUpdateUrl(e.target.value)}
-            />
           </div>
 
           <div className="field" style={{ paddingBlockStart: 6, borderBlockStart: "1px solid var(--color-border)" }}>
             <span className="field-label">
               <Printer size={15} />
-              وضع الطباعة على هذا الجهاز
+              حجم ورق الطباعة على هذا الجهاز
             </span>
             <div className="filter-chips" style={{ marginBlockStart: 4 }}>
               <button
@@ -209,6 +196,26 @@ export function ServerSettingsModal({
               </button>
             </div>
           </div>
+
+          <details style={{ fontSize: 12.5, color: "var(--color-text-secondary)" }}>
+            <summary style={{ cursor: "pointer", fontWeight: 600 }}>
+              خيارات متقدمة (لمسؤول النظام)
+            </summary>
+            <div className="field" style={{ marginBlockStart: 8 }}>
+              <label className="field-label" htmlFor="upd-url">
+                رابط تحديثات مخصص (اختياري)
+              </label>
+              <input
+                id="upd-url"
+                type="text"
+                dir="ltr"
+                className="input"
+                placeholder="يُترك فارغًا للتحديث تلقائيًا من الخادم المحلي"
+                value={updateUrl}
+                onChange={(e) => setUpdateUrl(e.target.value)}
+              />
+            </div>
+          </details>
 
           <div className="modal-actions" style={{ justifyContent: "space-between", marginBlockStart: 8 }}>
             <button

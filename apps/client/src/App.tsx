@@ -3,6 +3,7 @@ import { WifiOff } from "lucide-react";
 import { AppHeader } from "./components/AppHeader";
 import { AdminTab } from "./components/AdminTab";
 import { ChangePasswordModal } from "./components/ChangePasswordModal";
+import { FirstRunSetupScreen } from "./components/FirstRunSetupScreen";
 import { HomeTab } from "./components/HomeTab";
 import { LoginScreen } from "./components/LoginScreen";
 import { PrintTicket } from "./components/PrintTicket";
@@ -28,6 +29,7 @@ import {
 import type {
   AdmissionDto,
   AppSettingsDto,
+  FirstRunSetupRequest,
   MasterDataBundle,
   PrintMode,
   UserSummary,
@@ -184,6 +186,7 @@ export function App() {
           hospitalName: health.hospital_name,
           showHospitalNameOnLogin: health.show_hospital_name_on_login,
           connected: health.db_connected,
+          setupRequired: Boolean(health.setup_required),
           latencyMs,
           manual: current.manual,
         });
@@ -286,6 +289,25 @@ export function App() {
     }, 80);
   }, []);
 
+  const handleFirstRunSetup = async (payload: FirstRunSetupRequest) => {
+    const res = await api.firstRunSetup(payload);
+    sessionStorage.setItem(SESSION_TOKEN_KEY, res.token);
+    setToken(res.token);
+    setUser(res.user);
+    setConnection((prev) =>
+      prev
+        ? {
+            ...prev,
+            hospitalName: payload.hospital_name,
+            showHospitalNameOnLogin: payload.show_hospital_name_on_login,
+            setupRequired: false,
+          }
+        : prev,
+    );
+    await loadWorkspaceBootstrap();
+    notify("تم إعداد النظام بنجاح. مرحبًا بك!");
+  };
+
   const handleLogin = async (username: string, password: string) => {
     setLoginError(null);
     try {
@@ -386,6 +408,26 @@ export function App() {
   };
 
   if (!user) {
+    if (connection?.connected && connection.setupRequired) {
+      return (
+        <>
+          <FirstRunSetupScreen
+            serverName={connection.serverName}
+            onComplete={handleFirstRunSetup}
+          />
+          <UpdateBanner
+            availableVersion={updateVersion}
+            mandatoryMessage={mandatoryUpdateMsg}
+            downloading={updateDownloading}
+            readyToRestart={updateReadyRestart}
+            error={updateError}
+            onDownload={() => void handleDownloadUpdate()}
+            onRestart={() => void restartApplication()}
+          />
+        </>
+      );
+    }
+
     return (
       <>
         <LoginScreen
@@ -546,7 +588,6 @@ export function App() {
         <StatusBar
           connection={connection}
           clientVersion={clientVersion}
-          printMode={effectivePrintMode}
           onOpenSettings={() => setSettingsOpen(true)}
         />
       </div>

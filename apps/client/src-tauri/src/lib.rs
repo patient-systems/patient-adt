@@ -154,60 +154,113 @@ async fn probe_server(base_url: String) -> Result<(HealthResponse, u64), String>
     Ok((health, latency_ms))
 }
 
-/// Zero-config LAN UDP discovery: sends a broadcast probe and listens for beacons/replies.
+/// Collects broadcast targets (global broadcast, loopback, and local /24 subnet broadcast)
+/// so discovery succeeds even on multi-NIC / Hyper-V Windows machines.
+fn discovery_probe_targets(port: u16) -> Vec<SocketAddr> {
+    let mut targets = vec![
+        SocketAddr::new(IpAddr::V4(Ipv4Addr::BROADCAST), port),
+        SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port),
+    ];
+
+    if let Ok(sock) = std::net::UdpSocket::bind("0.0.0.0:0")
+        && sock.connect("192.0.2.1:80").is_ok()
+        && let Ok(SocketAddr::V4(local_addr)) = sock.local_addr()
+    {
+        let octets = local_addr.ip().octets();
+        if !local_addr.ip().is_loopback() {
+            let subnet_bcast = Ipv4Addr::new(octets[0], octets[1], octets[2], 255);
+            let target = SocketAddr::new(IpAddr::V4(subnet_bcast), port);
+            if !targets.contains(&target) {
+                targets.push(target);
+            }
+        }
+    }
+
+    targets
+}
+
+fn parse_discovery_packet(
+    bytes: &[u8],
+    src: SocketAddr,
+    started: Instant,
+) -> Option<DiscoveredServer> {
+    let beacon = serde_json::from_slice::<DiscoveryBeacon>(bytes).ok()?;
+    if beacon.magic != DISCOVERY_MAGIC || beacon.service != APP_TECHNICAL_NAME {
+        return None;
+    }
+    let ip = src.ip();
+    Some(DiscoveredServer {
+        base_url: format!("http://{ip}:{}", beacon.http_port),
+        server_name: beacon.server_name,
+        server_version: beacon.server_version,
+        hospital_name: beacon.hospital_name,
+        http_port: beacon.http_port,
+        latency_ms: started.elapsed().as_millis() as u64,
+    })
+}
+
+/// Zero-config LAN UDP discovery: sends broadcast probes on global/subnet/loopback
+/// AND passively listens on the discovery port (when free) to catch periodic server beacons.
 #[tauri::command]
 async fn discover_server(
     discovery_port: Option<u16>,
     timeout_ms: Option<u64>,
 ) -> Result<Option<DiscoveredServer>, String> {
     let port = discovery_port.unwrap_or(DEFAULT_DISCOVERY_PORT);
-    let timeout = Duration::from_millis(timeout_ms.unwrap_or(2800).clamp(600, 10000));
+    let timeout = Duration::from_millis(timeout_ms.unwrap_or(3200).clamp(800, 10000));
 
-    // Bind ephemeral port first so we can send probes and receive direct replies.
-    // Also tolerate listening on the discovery port if another app isn't holding it.
-    let socket = UdpSocket::bind(SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 0))
+    let probe_socket = UdpSocket::bind(SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 0))
         .await
         .map_err(|e| format!("تعذر فتح منفذ الاكتشاف المحلي: {e}"))?;
-    socket
+    probe_socket
         .set_broadcast(true)
         .map_err(|e| format!("تعذر تفعيل البث المحلي: {e}"))?;
 
-    let broadcast_addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::BROADCAST), port);
-    let _ = socket
-        .send_to(DISCOVERY_PROBE_MESSAGE.as_bytes(), broadcast_addr)
-        .await;
-    // Also probe loopback so client + server running on the same PC discover immediately.
-    let loopback_addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port);
-    let _ = socket
-        .send_to(DISCOVERY_PROBE_MESSAGE.as_bytes(), loopback_addr)
-        .await;
+    for target in discovery_probe_targets(port) {
+        let _ = probe_socket
+            .send_to(DISCOVERY_PROBE_MESSAGE.as_bytes(), target)
+            .await;
+    }
+
+    // Best-effort passive beacon listener in case replies to ephemeral ports are filtered.
+    let beacon_socket = UdpSocket::bind(SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), port))
+        .await
+        .ok();
 
     let started = Instant::now();
     let deadline = started + timeout;
-    let mut buf = [0u8; 1024];
+    let mut probe_buf = [0u8; 1024];
+    let mut beacon_buf = [0u8; 1024];
 
     while Instant::now() < deadline {
         let remaining = deadline.saturating_duration_since(Instant::now());
-        match tokio::time::timeout(remaining, socket.recv_from(&mut buf)).await {
-            Ok(Ok((len, src))) => {
-                if let Ok(beacon) = serde_json::from_slice::<DiscoveryBeacon>(&buf[..len])
-                    && beacon.magic == DISCOVERY_MAGIC
-                    && beacon.service == APP_TECHNICAL_NAME
-                {
-                    let ip = src.ip();
-                    let base_url = format!("http://{ip}:{}", beacon.http_port);
-                    let latency_ms = started.elapsed().as_millis() as u64;
-                    return Ok(Some(DiscoveredServer {
-                        base_url,
-                        server_name: beacon.server_name,
-                        server_version: beacon.server_version,
-                        hospital_name: beacon.hospital_name,
-                        http_port: beacon.http_port,
-                        latency_ms,
-                    }));
+        if let Some(ref b_sock) = beacon_socket {
+            tokio::select! {
+                _ = tokio::time::sleep(remaining) => break,
+                res = probe_socket.recv_from(&mut probe_buf) => {
+                    if let Ok((len, src)) = res
+                        && let Some(found) = parse_discovery_packet(&probe_buf[..len], src, started)
+                    {
+                        return Ok(Some(found));
+                    }
+                }
+                res = b_sock.recv_from(&mut beacon_buf) => {
+                    if let Ok((len, src)) = res
+                        && let Some(found) = parse_discovery_packet(&beacon_buf[..len], src, started)
+                    {
+                        return Ok(Some(found));
+                    }
                 }
             }
-            Ok(Err(_)) | Err(_) => break,
+        } else {
+            match tokio::time::timeout(remaining, probe_socket.recv_from(&mut probe_buf)).await {
+                Ok(Ok((len, src))) => {
+                    if let Some(found) = parse_discovery_packet(&probe_buf[..len], src, started) {
+                        return Ok(Some(found));
+                    }
+                }
+                Ok(Err(_)) | Err(_) => break,
+            }
         }
     }
 

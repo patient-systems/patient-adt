@@ -7,6 +7,7 @@ mod handlers;
 mod logging;
 mod middleware;
 mod repositories;
+mod seed_data;
 mod service;
 mod services;
 mod state;

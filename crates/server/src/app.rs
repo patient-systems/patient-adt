@@ -42,6 +42,8 @@ pub fn build_router(state: AppState) -> Router {
         ]);
 
     let versioned_api = Router::new()
+        // First-Run Setup (one-time only; permanently locked once an admin exists)
+        .route("/setup/initialize", post(auth_handler::first_run_setup))
         // Auth & Users
         .route("/auth/login", post(auth_handler::login))
         .route("/auth/logout", post(auth_handler::logout))
