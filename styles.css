@@ -423,7 +423,9 @@ a {
   display: flex;
   flex-wrap: wrap;
   gap: 10px 22px;
-  margin-block-start: 8px;
+  margin-block-start: 14px;
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--line);
 }
 
 .tip-strip {
@@ -442,7 +444,7 @@ a {
   color: var(--ink);
 }
 
-/* App Window Preview — the single visual anchor of the page */
+/* App Window Preview */
 .app-preview {
   --preview-cycle-ms: 2500ms;
   margin: 0;
@@ -859,7 +861,7 @@ a {
   max-inline-size: 62ch;
 }
 
-/* Editorial Feature List (no box-soup) */
+/* Feature List */
 .features-list {
   margin: 0;
   display: grid;
@@ -994,27 +996,59 @@ a {
   }
 }
 
-/* Required server file links & setup command block */
+/* Required server file list inside advanced details */
 .asset-list {
   list-style: none;
-  margin: 4px 0 0;
-  padding: 10px 0 0;
-  border-block-start: 1px solid var(--line);
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 16px;
+  margin: 12px 0 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--surface);
   font-size: 13px;
 }
 
-.asset-list a {
+.asset-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 20px;
+  padding: 10px 14px;
+  border-block-end: 1px solid #edf2f7;
+}
+
+.asset-row:last-child {
+  border-block-end: none;
+}
+
+.asset-desc {
+  color: var(--ink-secondary);
+  font-size: 13px;
+  line-height: 1.55;
+  min-inline-size: 0;
+}
+
+.asset-link {
   color: var(--blue-anchor);
   text-decoration: underline;
   text-underline-offset: 3px;
-  font-weight: 500;
+  font-weight: 600;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
-.asset-list a:hover {
+.asset-link:hover {
   color: var(--teal-hover);
+}
+
+@media (max-width: 720px) {
+  .asset-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
 }
 
 

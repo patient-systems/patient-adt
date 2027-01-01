@@ -12,6 +12,13 @@
     "install-server-service.ps1",
     "uninstall-server-service.ps1",
   ];
+  const SERVER_ASSET_DESCRIPTIONS = {
+    "patient-adt-server.exe": "ملف تشغيل الخادم الرئيسي — للترقية السريعة دون إعادة تثبيت قاعدة البيانات.",
+    "patient-adt-seed.exe": "أداة إنشاء البيانات الأساسية وحساب المدير الأولي عند التثبيت اليدوي.",
+    "setup-server.ps1": "سكريبت التثبيت الآلي عند إدارة قاعدة البيانات بشكل منفصل.",
+    "install-server-service.ps1": "تسجيل الخادم كخدمة Windows وإضافة قواعد الجدار الناري.",
+    "uninstall-server-service.ps1": "إزالة خدمة Windows وقواعد الجدار الناري دون حذف البيانات.",
+  };
 
   const statusEl = document.getElementById("release-status");
   const heroMetaEl = document.getElementById("hero-release-note");
@@ -185,14 +192,22 @@
       for (const asset of serverFiles) {
         if (!asset || !asset.url || !asset.name) continue;
         const li = document.createElement("li");
+        li.className = "asset-row";
+
+        const desc = document.createElement("span");
+        desc.className = "asset-desc";
+        desc.textContent = SERVER_ASSET_DESCRIPTIONS[asset.name.toLowerCase()] || "";
+
         const a = document.createElement("a");
+        a.className = "asset-link";
         a.href = asset.url;
         a.target = "_blank";
         a.rel = "noopener noreferrer";
         a.dir = "ltr";
         const sz = formatSize(asset.size);
         a.textContent = sz ? `${asset.name} (${sz})` : asset.name;
-        li.appendChild(a);
+
+        li.append(desc, a);
         serverFilesList.appendChild(li);
       }
       serverFilesList.hidden = false;
