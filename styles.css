@@ -317,6 +317,18 @@ a {
   text-underline-offset: 3px;
 }
 
+.hero-hint {
+  margin: 10px 0 0;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--ink-secondary);
+  max-inline-size: 46ch;
+}
+
+.hero-hint strong {
+  color: var(--ink);
+}
+
 .download-started {
   margin: 14px 0 0;
   padding: 10px 14px;
@@ -327,6 +339,10 @@ a {
   line-height: 1.65;
   color: var(--ink);
   max-inline-size: 48ch;
+}
+
+.download-started-wide {
+  max-inline-size: none;
 }
 
 .role-label {
@@ -764,7 +780,7 @@ a {
 
 .download-panel-server {
   background: #f8fafc;
-  border-inline-start: 1px solid var(--line-strong);
+  border-inline-end: 1px solid var(--line-strong);
 }
 
 .download-panel h3 {
@@ -940,8 +956,8 @@ a {
   }
 
   .download-panel-server {
-    border-inline-start: none;
-    border-block-start: 1px solid var(--line-strong);
+    border-inline-end: none;
+    border-block-end: 1px solid var(--line-strong);
   }
 
   .features-list {

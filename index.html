@@ -15,7 +15,7 @@
     />
     <meta property="og:image" content="./assets/app-icon.png" />
     <link rel="icon" type="image/png" href="./assets/favicon.png" />
-    <link rel="stylesheet" href="./styles.css?v=7" />
+    <link rel="stylesheet" href="./styles.css?v=8" />
   </head>
   <body>
     <a class="skip-link" href="#main">الانتقال إلى المحتوى</a>
@@ -44,10 +44,10 @@
       <section class="hero" id="top">
         <div class="container hero-grid">
           <div class="hero-copy">
-            <h1>تسجيل دخول وخروج المرضى بسرعة وهدوء</h1>
+            <h1>إدارة دخول وخروج المرضى دون إنترنت</h1>
             <p class="hero-lead">
-              برنامج عربي لأجهزة الاستقبال والطوارئ يعمل داخل شبكة المستشفى دون
-              إنترنت — سريع، واضح، ومصمم لسهولة العمل اليومي تحت الضغط.
+              برنامج عربي لنظام Windows يربط أجهزة الاستقبال والطوارئ بجهاز رئيسي
+              واحد داخل المستشفى، مع بحث فوري وطباعة تذاكر الدخول.
             </p>
             <div class="hero-actions">
               <a
@@ -55,19 +55,25 @@
                 class="btn btn-primary"
                 href="https://github.com/patient-systems/patient-adt/releases/download/v0.1.0/patient-adt_0.1.0_x64-setup.exe"
                 data-direct-download="تطبيق الاستقبال"
-                >تحميل لنظام Windows</a
+                data-feedback-target="download-started-note"
+                >تحميل تطبيق الاستقبال</a
               >
               <a
                 id="hero-server-link"
                 class="btn btn-quiet"
                 href="https://github.com/patient-systems/patient-adt/releases/latest/download/patient-adt-server-setup.exe"
                 data-direct-download="الخادم المركزي"
+                data-feedback-target="download-started-note"
                 >تحميل الخادم المركزي</a
               >
             </div>
             <p class="hero-meta" id="hero-release-note">
-              الإصدار <bdi dir="ltr">v0.1.0</bdi> · Windows 10 و11 · مجاني دون إنترنت ·
-              <a class="inline-meta-link" href="#downloads">أي ملف أختار؟</a>
+              الإصدار <bdi dir="ltr">v0.1.0</bdi> · Windows 10 و11 · 289.5 MB · يعمل دون إنترنت
+            </p>
+            <p class="hero-hint">
+              <strong>أول مرة تشغّل النظام؟</strong> ثبّت «الخادم المركزي» على
+              جهاز رئيسي واحد أولًا، ثم «تطبيق الاستقبال» على باقي الأجهزة.
+              <a class="inline-meta-link" href="#downloads">مقارنة النسختين</a>
             </p>
             <p class="download-started" id="download-started-note" role="status" aria-live="polite" hidden></p>
           </div>
@@ -358,12 +364,35 @@
           </div>
 
           <div class="download-split">
+            <article class="download-panel download-panel-server">
+              <span class="role-label role-label-muted">الخطوة 1 · جهاز رئيسي واحد فقط</span>
+              <h3>الخادم المركزي</h3>
+              <p>
+                يُثبّت مرة واحدة على جهاز رئيسي داخل المستشفى ليحفظ بيانات المرضى
+                ويشاركها مع جميع أجهزة الاستقبال دون إنترنت.
+              </p>
+              <div class="download-meta" id="server-meta">
+                الإصدار <bdi dir="ltr">v0.1.0</bdi> · Windows 10 و11 · 394.6 MB
+              </div>
+              <div class="download-actions">
+                <a
+                  id="server-download-btn"
+                  class="btn btn-secondary"
+                  href="https://github.com/patient-systems/patient-adt/releases/latest/download/patient-adt-server-setup.exe"
+                  data-direct-download="الخادم المركزي"
+                  data-feedback-target="downloads-started-note"
+                >
+                  تحميل الخادم المركزي
+                </a>
+              </div>
+            </article>
+
             <article class="download-panel">
-              <span class="role-label">لكل جهاز موظف</span>
+              <span class="role-label">الخطوة 2 · لكل جهاز موظف</span>
               <h3>تطبيق الاستقبال والطوارئ</h3>
               <p>
-                ثبّته على أجهزة الموظفين في الاستقبال والطوارئ. بمجرد فتحه يتصل
-                بالجهاز الرئيسي تلقائيًا دون الحاجة لأي إعدادات معقدة.
+                ثبّته على أجهزة الموظفين في الاستقبال والطوارئ؛ يتصل بالجهاز
+                الرئيسي تلقائيًا فور فتحه.
               </p>
               <div class="download-meta" id="client-meta">
                 الإصدار <bdi dir="ltr">v0.1.0</bdi> · Windows 10 و11 · 289.5 MB
@@ -374,6 +403,7 @@
                   class="btn btn-primary"
                   href="https://github.com/patient-systems/patient-adt/releases/download/v0.1.0/patient-adt_0.1.0_x64-setup.exe"
                   data-direct-download="تطبيق الاستقبال"
+                  data-feedback-target="downloads-started-note"
                 >
                   تحميل تطبيق الاستقبال
                 </a>
@@ -385,29 +415,8 @@
                 ></a>
               </div>
             </article>
-
-            <article class="download-panel download-panel-server">
-              <span class="role-label role-label-muted">يُثبّت مرة واحدة فقط</span>
-              <h3>الخادم المركزي</h3>
-              <p>
-                ثبّته مرة واحدة على جهاز رئيسي واحد داخل المستشفى ليحفظ بيانات
-                المرضى ويشاركها مع جميع أجهزة الاستقبال دون إنترنت.
-              </p>
-              <div class="download-meta" id="server-meta">
-                الإصدار <bdi dir="ltr">v0.1.0</bdi> · Windows 10 و11 · 394.6 MB
-              </div>
-              <div class="download-actions">
-                <a
-                  id="server-download-btn"
-                  class="btn btn-secondary"
-                  href="https://github.com/patient-systems/patient-adt/releases/latest/download/patient-adt-server-setup.exe"
-                  data-direct-download="الخادم المركزي"
-                >
-                  تحميل الخادم المركزي
-                </a>
-              </div>
-            </article>
           </div>
+          <p class="download-started download-started-wide" id="downloads-started-note" role="status" aria-live="polite" hidden></p>
 
           <details class="advanced-details">
             <summary>ملفات متقدمة لمدير النظام (التحقق والترقية اليدوية)</summary>
@@ -467,8 +476,9 @@
                 <h3>ثبّت الخادم على الجهاز الرئيسي</h3>
                 <p>
                   افتح ملف «الخادم المركزي» مرة واحدة فقط على جهاز واحد في
-                  المستشفى. يجهّز البرنامج كل شيء تلقائيًا، ثم يعرض لك كلمة مرور
-                  المدير الأولى — احفظها في مكان آمن.
+                  المستشفى. يُثبّت البرنامج وقاعدة البيانات تلقائيًا، وتظهر في
+                  النهاية كلمة مرور حساب المدير الأولى — انسخها لتستخدمها عند أول
+                  دخول.
                 </p>
               </div>
             </li>
@@ -487,17 +497,19 @@
               <div>
                 <h3>سجّل الدخول وابدأ العمل</h3>
                 <p>
-                  غيّر كلمة المرور المؤقتة عند أول دخول، واكتب اسم المستشفى من
-                  «إدارة النظام» ليظهر تلقائيًا على تذاكر الطباعة.
+                  سجّل الدخول باسم المستخدم <code>admin</code> وكلمة المرور
+                  المؤقتة؛ سيطلب منك النظام تغييرها فورًا، ثم أضف اسم المستشفى من
+                  «إدارة النظام» ليظهر على تذاكر الطباعة.
                 </p>
               </div>
             </li>
           </ol>
 
           <p class="tip-strip">
-            <strong>ملاحظة عند التشغيل الأول على Windows:</strong> قد يظهر تحذير
-            أمان SmartScreen لأن البرنامج مجاني ولا يحمل شهادة تجارية مدفوعة —
-            اضغط <bdi dir="ltr">More info</bdi> ثم <bdi dir="ltr">Run anyway</bdi> للمتابعة.
+            <strong>ملاحظة عند التشغيل الأول على Windows:</strong> قد تظهر رسالة
+            أمان مؤقتة لأن البرنامج غير موقّع بشهادة تجارية مدفوعة — اضغط
+            «معلومات إضافية (<bdi dir="ltr">More info</bdi>)» ثم «تشغيل على أي
+            حال (<bdi dir="ltr">Run anyway</bdi>)».
           </p>
 
           <details class="advanced-details">
@@ -550,9 +562,9 @@
       <section class="section" id="capabilities">
         <div class="container">
           <div class="section-head">
-            <h2>مصمم لضغط الاستقبال والطوارئ</h2>
+            <h2>ماذا يقدّم لك النظام يوميًا؟</h2>
             <p class="section-desc">
-              تفاصيل عملية تحمي بيانات المرضى وتختصر وقت التسجيل اليومي.
+              أدوات مباشرة لتقليل الأخطاء وتسريع التسجيل في الاستقبال والطوارئ.
             </p>
           </div>
 
@@ -568,8 +580,9 @@
             <div class="feature-item">
               <dt>حماية من الحفظ المكرر وفقدان البيانات</dt>
               <dd>
-                يولّد أرقام الملفات والدخول مركزيًا لمنع التكرار عند الضغط المزدوج،
-                مع حفظ مسودة محلي تلقائي عند انقطاع الكهرباء.
+                أرقام الملفات والدخول لا تتكرر حتى عند الضغط على «حفظ» مرتين،
+                ويُحفظ النموذج تلقائيًا أثناء الكتابة حتى لا يضيع عند انقطاع
+                الكهرباء.
               </dd>
             </div>
             <div class="feature-item">
@@ -580,7 +593,7 @@
               </dd>
             </div>
             <div class="feature-item">
-              <dt>سرعة كاملة بلوحة المفاتيح</dt>
+              <dt>العمل السريع بلوحة المفاتيح</dt>
               <dd>
                 اختصار F1 للحفظ السريع وF5 للتحديث أو إعادة الضبط، وتنقل سلس بين
                 الحقول مع نافذة تأكيد الطباعة مباشرة بعد الحفظ.
@@ -589,15 +602,15 @@
             <div class="feature-item">
               <dt>صلاحيات واضحة وحماية للسجلات</dt>
               <dd>
-                حسابات مستقلة للموظفين والإدارة، ولا تُحذف بيانات المرضى أو الحجوزات
-                فعليًا بل تُؤرشف للمسؤولين فقط مع سبب إلغاء وإمكانية الاستعادة.
+                حسابات منفصلة للموظفين والمدير، ولا يمكن حذف سجل مريض نهائيًا؛
+                بل يؤرشفه المدير فقط مع ذكر السبب وإمكانية الاستعادة.
               </dd>
             </div>
             <div class="feature-item">
               <dt>تحديثات آمنة داخل شبكة المستشفى</dt>
               <dd>
-                يوزّع الخادم المركزي التحديثات الموقّعة تلقائيًا على أجهزة الاستقبال
-                دون الحاجة إلى إنترنت أو المرور على كل جهاز يدويًا.
+                بمجرد وضع التحديث على الجهاز الرئيسي، يصل تنبيه لكل أجهزة
+                الاستقبال دون الحاجة إلى إنترنت أو تثبيته يدويًا على كل جهاز.
               </dd>
             </div>
           </dl>
@@ -641,6 +654,6 @@
       </div>
     </footer>
 
-    <script src="./app.js?v=7" defer></script>
+    <script src="./app.js?v=8" defer></script>
   </body>
 </html>

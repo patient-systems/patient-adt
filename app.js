@@ -23,10 +23,12 @@
     const triggers = document.querySelectorAll("[data-direct-download]");
     triggers.forEach((el) => {
       el.addEventListener("click", () => {
-        if (!downloadStartedEl) return;
+        const targetId = el.getAttribute("data-feedback-target") || "download-started-note";
+        const box = document.getElementById(targetId) || downloadStartedEl;
+        if (!box) return;
         const label = el.getAttribute("data-direct-download") || "البرنامج";
-        downloadStartedEl.textContent = `بدأ تحميل ${label} — بعد اكتماله افتح الملف لبدء التثبيت. إن ظهرت رسالة أمان Windows، اضغط «More info» ثم «Run anyway».`;
-        downloadStartedEl.hidden = false;
+        box.textContent = `بدأ تحميل ${label} — بعد اكتماله افتحه لبدء التثبيت. إن ظهرت رسالة أمان من Windows، اضغط «معلومات إضافية (More info)» ثم «تشغيل على أي حال (Run anyway)».`;
+        box.hidden = false;
       });
     });
   }
@@ -82,18 +84,12 @@
           clientMeta.textContent = parts.join(" · ");
         }
         if (heroMetaEl) {
-          heroMetaEl.textContent = "";
           const summaryParts = [];
           if (tag) summaryParts.push(`الإصدار ${tag}`);
           summaryParts.push("Windows 10 و11");
           if (sizeLabel) summaryParts.push(sizeLabel);
-          summaryParts.push("مجاني دون إنترنت");
-          heroMetaEl.append(document.createTextNode(`${summaryParts.join(" · ")} · `));
-          const helpLink = document.createElement("a");
-          helpLink.className = "inline-meta-link";
-          helpLink.href = "#downloads";
-          helpLink.textContent = "أي ملف أختار؟";
-          heroMetaEl.append(helpLink);
+          summaryParts.push("يعمل دون إنترنت");
+          heroMetaEl.textContent = summaryParts.join(" · ");
         }
       }
 
