@@ -6,6 +6,7 @@
   const API_URL = `https://api.github.com/repos/${REPO}/releases/latest`;
   const RELEASES_URL = `https://github.com/${REPO}/releases`;
   const SERVER_ASSET_NAMES = [
+    "patient-adt-manual-server.zip",
     "patient-adt-server.exe",
     "patient-adt-seed.exe",
     "setup-server.ps1",
@@ -13,8 +14,9 @@
     "uninstall-server-service.ps1",
   ];
   const SERVER_ASSET_DESCRIPTIONS = {
+    "patient-adt-manual-server.zip": "حزمة أدوات التثبيت اليدوي والترقية السريعة للخادم (مضغوطة في ملف واحد لمسؤولي تقنية المعلومات).",
     "patient-adt-server.exe": "ملف تشغيل الخادم الرئيسي — للترقية السريعة دون إعادة تثبيت قاعدة البيانات.",
-    "patient-adt-seed.exe": "أداة إنشاء البيانات الأساسية وحساب المدير الأولي عند التثبيت اليدوي.",
+    "patient-adt-seed.exe": "أداة إنشاء البيانات الأساسية عند التثبيت اليدوي.",
     "setup-server.ps1": "سكريبت التثبيت الآلي عند إدارة قاعدة البيانات بشكل منفصل.",
     "install-server-service.ps1": "تسجيل الخادم كخدمة Windows وإضافة قواعد الجدار الناري.",
     "uninstall-server-service.ps1": "إزالة خدمة Windows وقواعد الجدار الناري دون حذف البيانات.",
@@ -43,7 +45,7 @@
         const box = document.getElementById(targetId) || downloadStartedEl;
         if (!box) return;
         const label = el.getAttribute("data-direct-download") || "البرنامج";
-        box.textContent = `بدأ تحميل ${label} — بعد اكتماله افتحه لبدء التثبيت. إن ظهرت رسالة أمان من Windows، اضغط «معلومات إضافية (More info)» ثم «تشغيل على أي حال (Run anyway)».`;
+        box.textContent = label.includes("الحزمة الكاملة") ? `بدأ تحميل ${label} — بعد اكتماله فك الضغط وشغّل مثبّت الخادم على الجهاز الرئيسي ثم مثبّت التطبيق على أجهزة الاستقبال. إن ظهرت رسالة حماية Windows، اضغط «More info» ثم «Run anyway».` : `بدأ تحميل ${label} — بعد اكتماله افتحه لبدء التثبيت. إن ظهرت رسالة حماية Windows، اضغط «More info» ثم «Run anyway».`;
         box.hidden = false;
       });
     });
@@ -119,6 +121,8 @@
     const primaryClient = exeInstaller || msi;
     const altClient = exeInstaller && msi ? msi : null;
     const serverSetup = findAsset(assets, (n) => /^patient-adt-server-setup\.exe$/i.test(n));
+    const bundleZip = findAsset(assets, (n) => /^patient-adt-.*windows-bundle\.zip$/i.test(n));
+    const manualServer = findAsset(assets, (n) => n.toLowerCase() === "patient-adt-manual-server.zip");
     const checksums = findAsset(assets, (n) => /SHA256SUMS\.txt$/i.test(n));
     const serverFiles = SERVER_ASSET_NAMES.map((target) =>
       toEntry(findAsset(assets, (n) => n.toLowerCase() === target)),
@@ -128,6 +132,8 @@
       tag_name: typeof release.tag_name === "string" ? release.tag_name : "",
       html_url: typeof release.html_url === "string" ? release.html_url : "",
       published_at: typeof release.published_at === "string" ? release.published_at : "",
+      bundle: toEntry(bundleZip),
+      manual_server: toEntry(manualServer),
       client: toEntry(primaryClient),
       client_alt: toEntry(altClient),
       server: toEntry(serverSetup),
@@ -148,15 +154,26 @@
       releasePageLink.href = manifest.html_url;
     }
 
+    const hasBundle = Boolean(manifest.bundle && manifest.bundle.url);
+    if (hasBundle) {
+      const bundleSize = formatSize(manifest.bundle.size);
+      if (heroDownloadBtn) {
+        heroDownloadBtn.href = manifest.bundle.url;
+        heroDownloadBtn.textContent = "تحميل الحزمة الكاملة (الخادم + الاستقبال)";
+        heroDownloadBtn.setAttribute("data-direct-download", "الحزمة الكاملة (الخادم + الاستقبال)");
+      }
+      if (heroMetaEl) setMetaLine(heroMetaEl, tag, bundleSize, "ملف مضغوط واحد · يعمل دون إنترنت");
+    }
+
     if (manifest.client && manifest.client.url) {
       const sizeLabel = formatSize(manifest.client.size);
-      if (heroDownloadBtn) heroDownloadBtn.href = manifest.client.url;
+      if (!hasBundle && heroDownloadBtn) heroDownloadBtn.href = manifest.client.url;
       if (clientBtn) {
         clientBtn.href = manifest.client.url;
-        setButtonLabel(clientBtn, "تحميل تطبيق الاستقبال", sizeLabel);
+        setButtonLabel(clientBtn, hasBundle ? "تحميل تطبيق الاستقبال فقط" : "تحميل تطبيق الاستقبال", sizeLabel);
       }
       if (clientMeta) setMetaLine(clientMeta, tag, sizeLabel, "");
-      if (heroMetaEl) setMetaLine(heroMetaEl, tag, sizeLabel, "يعمل دون إنترنت");
+      if (!hasBundle && heroMetaEl) setMetaLine(heroMetaEl, tag, sizeLabel, "يعمل دون إنترنت");
     }
 
     if (manifest.client_alt && manifest.client_alt.url && clientAlt) {
@@ -168,9 +185,9 @@
     if (tag && statusEl) {
       statusEl.textContent = "";
       statusEl.append(
-        document.createTextNode("لتشغيل النظام في المستشفى تحتاج ملفين فقط (الإصدار "),
+        document.createTextNode("حمّل الحزمة المضغوطة الكاملة (الإصدار "),
         createBdi(tag),
-        document.createTextNode("): تطبيق لكل جهاز استقبال، وخادم واحد يُثبّت مرة واحدة على الجهاز الرئيسي."),
+        document.createTextNode(") أو اختر الملف المنفصل المناسب لجهازك."),
       );
     }
 
@@ -179,7 +196,7 @@
       if (heroServerLink) heroServerLink.href = manifest.server.url;
       if (serverBtn) {
         serverBtn.href = manifest.server.url;
-        setButtonLabel(serverBtn, "تحميل الخادم المركزي", sizeLabel);
+        setButtonLabel(serverBtn, hasBundle ? "تحميل الخادم فقط" : "تحميل الخادم المركزي", sizeLabel);
       }
       if (serverMeta) setMetaLine(serverMeta, tag, sizeLabel, "");
     } else if (serverBtn) {
