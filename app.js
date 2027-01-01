@@ -7,29 +7,35 @@
 
   const statusEl = document.getElementById("release-status");
   const heroMetaEl = document.getElementById("hero-release-note");
+  const heroDownloadBtn = document.getElementById("hero-download-btn");
+  const heroServerLink = document.getElementById("hero-server-link");
+  const downloadStartedEl = document.getElementById("download-started-note");
   const clientBtn = document.getElementById("client-download-btn");
   const clientAlt = document.getElementById("client-alt-link");
   const clientMeta = document.getElementById("client-meta");
   const serverBtn = document.getElementById("server-download-btn");
   const serverMeta = document.getElementById("server-meta");
   const checksumLink = document.getElementById("checksum-link");
+  const releasePageLink = document.getElementById("release-page-link");
   const serverFilesList = document.getElementById("server-files-list");
+
+  function bindDownloadFeedback() {
+    const triggers = document.querySelectorAll("[data-direct-download]");
+    triggers.forEach((el) => {
+      el.addEventListener("click", () => {
+        if (!downloadStartedEl) return;
+        const label = el.getAttribute("data-direct-download") || "البرنامج";
+        downloadStartedEl.textContent = `بدأ تحميل ${label} — بعد اكتماله افتح الملف لبدء التثبيت. إن ظهرت رسالة أمان Windows، اضغط «More info» ثم «Run anyway».`;
+        downloadStartedEl.hidden = false;
+      });
+    });
+  }
 
   function formatSize(bytes) {
     if (!Number.isFinite(bytes) || bytes <= 0) return "";
     const mb = bytes / (1024 * 1024);
     if (mb >= 1) return `${mb.toFixed(1)} MB`;
     return `${Math.round(bytes / 1024)} KB`;
-  }
-
-  function formatDateAr(iso) {
-    const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return "";
-    return new Intl.DateTimeFormat("ar-EG", {
-      year: "numeric",
-      month: "long",
-      day: "numeric",
-    }).format(d);
   }
 
   function findAsset(assets, predicate) {
@@ -47,35 +53,58 @@
       const release = await res.json();
       const assets = Array.isArray(release.assets) ? release.assets : [];
       const tag = typeof release.tag_name === "string" ? release.tag_name : "";
-      const dateLabel = release.published_at ? formatDateAr(release.published_at) : "";
 
-      if (tag && heroMetaEl) {
-        heroMetaEl.textContent = dateLabel
-          ? `أحدث إصدار منشور: ${tag} بتاريخ ${dateLabel} (Windows 10 و11، 64-bit)`
-          : `أحدث إصدار منشور: ${tag} (Windows 10 و11، 64-bit)`;
-      }
-
-      if (tag && statusEl) {
-        statusEl.textContent = `الروابط التالية مرتبطة تلقائيًا بأحدث إصدار منشور (${tag}).`;
+      if (releasePageLink && release.html_url) {
+        releasePageLink.href = release.html_url;
       }
 
       const msi = findAsset(assets, (n) => /\.msi$/i.test(n));
-      const exeInstaller = findAsset(assets, (n) => /setup\.exe$/i.test(n));
-      const primaryClient = msi || exeInstaller;
-      const secondaryClient = msi && exeInstaller ? exeInstaller : null;
+      const exeInstaller = findAsset(assets, (n) => /^patient-adt_.*setup\.exe$/i.test(n));
+      const primaryClient = exeInstaller || msi;
+      const secondaryClient = exeInstaller && msi ? msi : null;
 
-      if (primaryClient && clientBtn) {
-        clientBtn.href = primaryClient.browser_download_url;
-        clientBtn.textContent = `تحميل تطبيق الاستقبال (${formatSize(primaryClient.size)})`;
+      if (primaryClient) {
+        const sizeLabel = formatSize(primaryClient.size);
+        if (heroDownloadBtn) {
+          heroDownloadBtn.href = primaryClient.browser_download_url;
+        }
+        if (clientBtn) {
+          clientBtn.href = primaryClient.browser_download_url;
+          clientBtn.textContent = sizeLabel
+            ? `تحميل تطبيق الاستقبال (${sizeLabel})`
+            : "تحميل تطبيق الاستقبال";
+        }
         if (clientMeta) {
-          clientMeta.textContent = `الملف: ${primaryClient.name}`;
+          const parts = [];
+          if (tag) parts.push(`الإصدار ${tag}`);
+          parts.push("Windows 10 و11");
+          if (sizeLabel) parts.push(sizeLabel);
+          clientMeta.textContent = parts.join(" · ");
+        }
+        if (heroMetaEl) {
+          heroMetaEl.textContent = "";
+          const summaryParts = [];
+          if (tag) summaryParts.push(`الإصدار ${tag}`);
+          summaryParts.push("Windows 10 و11");
+          if (sizeLabel) summaryParts.push(sizeLabel);
+          summaryParts.push("مجاني دون إنترنت");
+          heroMetaEl.append(document.createTextNode(`${summaryParts.join(" · ")} · `));
+          const helpLink = document.createElement("a");
+          helpLink.className = "inline-meta-link";
+          helpLink.href = "#downloads";
+          helpLink.textContent = "أي ملف أختار؟";
+          heroMetaEl.append(helpLink);
         }
       }
 
       if (secondaryClient && clientAlt) {
         clientAlt.href = secondaryClient.browser_download_url;
-        clientAlt.textContent = `تحميل بصيغة EXE (${formatSize(secondaryClient.size)})`;
+        clientAlt.textContent = `نسخة بديلة (${formatSize(secondaryClient.size)})`;
         clientAlt.hidden = false;
+      }
+
+      if (tag && statusEl) {
+        statusEl.textContent = `لتشغيل النظام في المستشفى تحتاج ملفين فقط (الإصدار ${tag}): تطبيق لكل جهاز استقبال، وخادم واحد يُثبّت مرة واحدة على الجهاز الرئيسي.`;
       }
 
       const serverSetupExe = findAsset(
@@ -94,18 +123,26 @@
         .filter(Boolean);
       const checksums = findAsset(assets, (n) => /SHA256SUMS\.txt$/i.test(n));
 
-      if (serverSetupExe && serverBtn) {
-        serverBtn.href = serverSetupExe.browser_download_url;
-        serverBtn.textContent = `تحميل مثبّت الخادم الكامل (${formatSize(serverSetupExe.size)})`;
+      if (serverSetupExe) {
+        const sizeLabel = formatSize(serverSetupExe.size);
+        if (heroServerLink) {
+          heroServerLink.href = serverSetupExe.browser_download_url;
+        }
+        if (serverBtn) {
+          serverBtn.href = serverSetupExe.browser_download_url;
+          serverBtn.textContent = sizeLabel
+            ? `تحميل الخادم المركزي (${sizeLabel})`
+            : "تحميل الخادم المركزي";
+        }
         if (serverMeta) {
-          serverMeta.textContent = `الملف: ${serverSetupExe.name} (يتضمن PostgreSQL دون إنترنت)`;
+          const parts = [];
+          if (tag) parts.push(`الإصدار ${tag}`);
+          parts.push("Windows 10 و11");
+          if (sizeLabel) parts.push(sizeLabel);
+          serverMeta.textContent = parts.join(" · ");
         }
       } else if (serverBtn) {
         serverBtn.href = release.html_url || RELEASES_URL;
-        serverBtn.textContent =
-          serverAssets.length > 0
-            ? `تحميل ملفات الخادم (${tag})`
-            : "فتح ملفات الخادم";
       }
 
       if (serverFilesList && serverAssets.length > 0) {
@@ -130,7 +167,7 @@
         checksumLink.hidden = false;
       }
     } catch {
-      // Quietly keep the safe fallback links pointing to GitHub Releases.
+      // Quietly keep the safe static direct-download fallback URLs.
     }
   }
 
@@ -320,6 +357,7 @@
     syncCycleState();
   }
 
+  bindDownloadFeedback();
   initPreviewTabs();
   hydrateLatestRelease();
 })();

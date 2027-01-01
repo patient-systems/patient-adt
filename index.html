@@ -6,7 +6,7 @@
     <title>دخول وخروج المرضى — تحميل النظام</title>
     <meta
       name="description"
-      content="برنامج سطح مكتب عربي لإدارة دخول وخروج المرضى داخل المستشفيات عبر الشبكة المحلية على Windows، بخادم Rust مركزي وقاعدة بيانات PostgreSQL."
+      content="برنامج عربي لأجهزة الاستقبال والطوارئ لإدارة دخول وخروج المرضى داخل المستشفيات على Windows دون الحاجة إلى إنترنت."
     />
     <meta property="og:title" content="دخول وخروج المرضى" />
     <meta
@@ -15,7 +15,7 @@
     />
     <meta property="og:image" content="./assets/app-icon.png" />
     <link rel="icon" type="image/png" href="./assets/favicon.png" />
-    <link rel="stylesheet" href="./styles.css?v=6" />
+    <link rel="stylesheet" href="./styles.css?v=7" />
   </head>
   <body>
     <a class="skip-link" href="#main">الانتقال إلى المحتوى</a>
@@ -34,14 +34,8 @@
         </a>
         <nav class="site-nav" aria-label="التنقل الرئيسي">
           <a href="#downloads">التحميل</a>
-          <a href="#setup">التثبيت</a>
-          <a href="#capabilities">الخصائص</a>
-          <a
-            href="https://github.com/patient-systems/patient-adt"
-            target="_blank"
-            rel="noopener noreferrer"
-            >المستودع</a
-          >
+          <a href="#setup">طريقة التشغيل</a>
+          <a href="#capabilities">المميزات</a>
         </nav>
       </div>
     </header>
@@ -52,17 +46,30 @@
           <div class="hero-copy">
             <h1>تسجيل دخول وخروج المرضى بسرعة وهدوء</h1>
             <p class="hero-lead">
-              برنامج سطح مكتب عربي يعمل على أجهزة الاستقبال والطوارئ بنظام Windows،
-              متصل بخادم مركزي وقاعدة بيانات PostgreSQL داخل الشبكة المحلية دون
-              الحاجة إلى إنترنت.
+              برنامج عربي لأجهزة الاستقبال والطوارئ يعمل داخل شبكة المستشفى دون
+              إنترنت — سريع، واضح، ومصمم لسهولة العمل اليومي تحت الضغط.
             </p>
             <div class="hero-actions">
-              <a class="btn btn-primary" href="#downloads">تحميل نسخة Windows</a>
-              <a class="btn btn-quiet" href="#setup">خطوات تثبيت الخادم</a>
+              <a
+                id="hero-download-btn"
+                class="btn btn-primary"
+                href="https://github.com/patient-systems/patient-adt/releases/download/v0.1.0/patient-adt_0.1.0_x64-setup.exe"
+                data-direct-download="تطبيق الاستقبال"
+                >تحميل لنظام Windows</a
+              >
+              <a
+                id="hero-server-link"
+                class="btn btn-quiet"
+                href="https://github.com/patient-systems/patient-adt/releases/latest/download/patient-adt-server-setup.exe"
+                data-direct-download="الخادم المركزي"
+                >تحميل الخادم المركزي</a
+              >
             </div>
             <p class="hero-meta" id="hero-release-note">
-              يعمل على Windows 10 وWindows 11 (معمارية 64-bit)
+              الإصدار <bdi dir="ltr">v0.1.0</bdi> · Windows 10 و11 · مجاني دون إنترنت ·
+              <a class="inline-meta-link" href="#downloads">أي ملف أختار؟</a>
             </p>
+            <p class="download-started" id="download-started-note" role="status" aria-live="polite" hidden></p>
           </div>
 
           <figure
@@ -343,88 +350,113 @@
       <section class="section" id="downloads">
         <div class="container">
           <div class="section-head">
-            <h2>التحميل</h2>
+            <h2>اختر النسخة المناسبة لجهازك</h2>
             <p class="section-desc" id="release-status">
-              يتكوّن النظام من حزمتين منفصلتين: تطبيق يثبّت على أجهزة الاستقبال،
-              وخادم مركزي يعمل كخدمة Windows على جهاز واحد في الشبكة.
+              لتشغيل النظام في المستشفى تحتاج ملفين فقط: تطبيق يثبّت على كل جهاز
+              استقبال، وخادم واحد يثبّت مرة واحدة على الجهاز الرئيسي.
             </p>
           </div>
 
           <div class="download-split">
             <article class="download-panel">
+              <span class="role-label">لكل جهاز موظف</span>
               <h3>تطبيق الاستقبال والطوارئ</h3>
               <p>
-                مثبّت Windows لأجهزة الموظفين والإدارة. يكتشف الخادم المركزي
-                تلقائيًا داخل الشبكة المحلية ويدعم التحديثات الموقّعة دون إنترنت.
+                ثبّته على أجهزة الموظفين في الاستقبال والطوارئ. بمجرد فتحه يتصل
+                بالجهاز الرئيسي تلقائيًا دون الحاجة لأي إعدادات معقدة.
               </p>
               <div class="download-meta" id="client-meta">
-                حزمة التثبيت: EXE عربي موقّع يتضمن WebView2 للعمل دون إنترنت (Windows 10/11 64-bit)
+                الإصدار <bdi dir="ltr">v0.1.0</bdi> · Windows 10 و11 · 289.5 MB
               </div>
               <div class="download-actions">
                 <a
                   id="client-download-btn"
                   class="btn btn-primary"
-                  href="https://github.com/patient-systems/patient-adt/releases"
-                  target="_blank"
-                  rel="noopener noreferrer"
+                  href="https://github.com/patient-systems/patient-adt/releases/download/v0.1.0/patient-adt_0.1.0_x64-setup.exe"
+                  data-direct-download="تطبيق الاستقبال"
                 >
-                  فتح صفحة الإصدارات
+                  تحميل تطبيق الاستقبال
                 </a>
                 <a
                   id="client-alt-link"
                   class="text-link"
-                  href="https://github.com/patient-systems/patient-adt/releases"
+                  href="https://github.com/patient-systems/patient-adt/releases/latest"
                   hidden
-                  target="_blank"
-                  rel="noopener noreferrer"
                 ></a>
               </div>
             </article>
 
             <article class="download-panel download-panel-server">
+              <span class="role-label role-label-muted">يُثبّت مرة واحدة فقط</span>
               <h3>الخادم المركزي</h3>
               <p>
-                مثبّت موحّد يعمل دون إنترنت بالكامل: يضم الخادم المركزي وأداة التهيئة
-                ومثبّت PostgreSQL الرسمي، ويتولى إعداد قاعدة البيانات وخدمة Windows
-                تلقائيًا بنقرة مزدوجة.
+                ثبّته مرة واحدة على جهاز رئيسي واحد داخل المستشفى ليحفظ بيانات
+                المرضى ويشاركها مع جميع أجهزة الاستقبال دون إنترنت.
               </p>
               <div class="download-meta" id="server-meta">
-                حزمة موحّدة: <code>patient-adt-server-setup.exe</code> (مع ملفات منفصلة للترقية السريعة أدناه)
+                الإصدار <bdi dir="ltr">v0.1.0</bdi> · Windows 10 و11 · 394.6 MB
               </div>
               <div class="download-actions">
                 <a
                   id="server-download-btn"
                   class="btn btn-secondary"
-                  href="https://github.com/patient-systems/patient-adt/releases"
-                  target="_blank"
-                  rel="noopener noreferrer"
+                  href="https://github.com/patient-systems/patient-adt/releases/latest/download/patient-adt-server-setup.exe"
+                  data-direct-download="الخادم المركزي"
                 >
-                  فتح ملفات الخادم
+                  تحميل الخادم المركزي
                 </a>
+              </div>
+            </article>
+          </div>
+
+          <details class="advanced-details">
+            <summary>ملفات متقدمة لمدير النظام (التحقق والترقية اليدوية)</summary>
+            <div class="advanced-body">
+              <p>
+                هذه الملفات مخصصة لمسؤولي تقنية المعلومات عند الترقية السريعة أو
+                التثبيت اليدوي، ولا يحتاجها المستخدم العادي.
+              </p>
+              <div class="advanced-links">
                 <a
                   id="checksum-link"
                   class="text-link"
-                  href="https://github.com/patient-systems/patient-adt/releases"
+                  href="https://github.com/patient-systems/patient-adt/releases/latest"
                   hidden
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  بصمات SHA-256
+                  ملف بصمات SHA-256
+                </a>
+                <a
+                  id="release-page-link"
+                  class="text-link"
+                  href="https://github.com/patient-systems/patient-adt/releases/latest"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  عرض صفحة الإصدار على GitHub
+                </a>
+                <a
+                  class="text-link"
+                  href="https://github.com/patient-systems/patient-adt/blob/main/docs/RUNBOOK.md"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  دليل التشغيل الفني
                 </a>
               </div>
-              <ul class="asset-list" id="server-files-list" hidden aria-label="ملفات الخادم المطلوبة"></ul>
-            </article>
-          </div>
+              <ul class="asset-list" id="server-files-list" hidden aria-label="ملفات الخادم المنفصلة"></ul>
+            </div>
+          </details>
         </div>
       </section>
 
       <section class="section section-muted" id="setup">
         <div class="container">
           <div class="section-head">
-            <h2>خطوات التشغيل الأول</h2>
+            <h2>التشغيل في 3 خطوات بسيطة</h2>
             <p class="section-desc">
-              ثلاث خطوات واضحة لتشغيل النظام داخل المستشفى دون إعداد عنوان IP ثابت
-              في الشبكات العادية.
+              لا تحتاج اتصالًا بالإنترنت أثناء التثبيت أو أثناء العمل اليومي.
             </p>
           </div>
 
@@ -432,81 +464,86 @@
             <li>
               <span class="step-num tabular" aria-hidden="true">1</span>
               <div>
-                <h3>تشغيل مثبّت الخادم على الجهاز المركزي</h3>
+                <h3>ثبّت الخادم على الجهاز الرئيسي</h3>
                 <p>
-                  شغّل <code>patient-adt-server-setup.exe</code> بنقرة مزدوجة (بصلاحيات
-                  Administrator). يتولى المعالج تثبيت ملفات الخادم وPostgreSQL دون
-                  إنترنت، وإنشاء قاعدة البيانات وملف الإعدادات وتسجيل خدمة Windows
-                  تلقائيًا. لخطوات التثبيت اليدوي أو الترقية المدارة راجع
-                  <a
-                    class="text-link"
-                    href="https://github.com/patient-systems/patient-adt/blob/main/docs/RUNBOOK.md"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    >دليل التشغيل</a
-                  >.
+                  افتح ملف «الخادم المركزي» مرة واحدة فقط على جهاز واحد في
+                  المستشفى. يجهّز البرنامج كل شيء تلقائيًا، ثم يعرض لك كلمة مرور
+                  المدير الأولى — احفظها في مكان آمن.
                 </p>
               </div>
             </li>
             <li>
               <span class="step-num tabular" aria-hidden="true">2</span>
               <div>
-                <h3>تثبيت تطبيق العميل على أجهزة الاستقبال</h3>
+                <h3>ثبّت التطبيق على أجهزة الاستقبال</h3>
                 <p>
-                  شغّل المثبّت على كل جهاز استقبال. عند فتح البرنامج لأول مرة،
-                  يبحث تلقائيًا عن الخادم داخل الشبكة المحلية ويعرض عنوانه في شريط
-                  الحالة، مع خيار إدخال الاسم أو IP يدويًا عند استخدام VLAN منفصلة.
+                  افتح ملف «تطبيق الاستقبال» على كل جهاز موظف. سيتصل بالجهاز
+                  الرئيسي تلقائيًا فور تشغيله ويعرض حالة الاتصال أسفل النافذة.
                 </p>
               </div>
             </li>
             <li>
               <span class="step-num tabular" aria-hidden="true">3</span>
               <div>
-                <h3>التحقق والإدارة المستمرة</h3>
+                <h3>سجّل الدخول وابدأ العمل</h3>
                 <p>
-                  غيّر كلمة مرور المدير عند أول دخول، وحدّد اسم المستشفى ووضع
-                  الطباعة الافتراضي من تبويب إدارة النظام. تُحفظ النسخ الاحتياطية
-                  اليومية تلقائيًا ويمكن تشغيل نسخة يدوية في أي وقت.
+                  غيّر كلمة المرور المؤقتة عند أول دخول، واكتب اسم المستشفى من
+                  «إدارة النظام» ليظهر تلقائيًا على تذاكر الطباعة.
                 </p>
               </div>
             </li>
           </ol>
 
-          <div class="notes-block" aria-label="ملاحظات مهمة قبل التثبيت">
-            <h3 class="notes-title">ملاحظات مهمة قبل التثبيت</h3>
-            <dl class="notes-grid">
-              <div>
-                <dt>تنبيه Windows SmartScreen</dt>
-                <dd>
-                  التحديثات محمية بتوقيع Ed25519 رقمي، لكن ملفات التثبيت لا تحمل
-                  شهادة Microsoft Authenticode مدفوعة. قد يظهر تنبيه SmartScreen
-                  أول مرة؛ تحقّق من بصمة SHA-256 ثم اختر <bdi dir="ltr">More info</bdi> ثم <bdi dir="ltr">Run anyway</bdi>.
-                </dd>
-              </div>
-              <div>
-                <dt>العمل دون إنترنت (Offline بالكامل)</dt>
-                <dd>
-                  مثبّت العميل يتضمن Edge WebView2 والخطوط العربية، ومثبّت الخادم
-                  يتضمن PostgreSQL الرسمي. التثبيت والتشغيل والتحديثات داخل الشبكة
-                  المحلية لا تتطلب أي اتصال بالإنترنت.
-                </dd>
-              </div>
-              <div>
-                <dt>كلمة مرور المدير الأولية</dt>
-                <dd>
-                  يطبع سكريبت الإعداد كلمة مرور عشوائية لحساب <code>admin</code>
-                  مرة واحدة عند الانتهاء؛ احفظها فورًا لأن النظام يجبرك على
-                  تغييرها عند أول تسجيل دخول.
-                </dd>
-              </div>
-              <div>
-                <dt>قواعد الجدار الناري</dt>
-                <dd>
-                  يفتح سكريبت التثبيت منافذ الشبكة المحلية تلقائيًا (افتراضيًا <code>8080/TCP</code> و<code>47821/UDP</code>) لشبكات <bdi dir="ltr">Private</bdi> و<bdi dir="ltr">Domain</bdi> فقط دون فتح أي منفذ للشبكات العامة.
-                </dd>
-              </div>
-            </dl>
-          </div>
+          <p class="tip-strip">
+            <strong>ملاحظة عند التشغيل الأول على Windows:</strong> قد يظهر تحذير
+            أمان SmartScreen لأن البرنامج مجاني ولا يحمل شهادة تجارية مدفوعة —
+            اضغط <bdi dir="ltr">More info</bdi> ثم <bdi dir="ltr">Run anyway</bdi> للمتابعة.
+          </p>
+
+          <details class="advanced-details">
+            <summary>ملاحظات فنية لمدير النظام</summary>
+            <div class="advanced-body">
+              <dl class="notes-grid">
+                <div>
+                  <dt>العمل دون إنترنت بالكامل</dt>
+                  <dd>
+                    مثبّت العميل يضم Edge WebView2 والخطوط العربية، ومثبّت الخادم
+                    يضم PostgreSQL الرسمي؛ التثبيت والتحديثات داخل الشبكة المحلية
+                    لا تتطلب إنترنت.
+                  </dd>
+                </div>
+                <div>
+                  <dt>كلمة مرور المدير الأولية</dt>
+                  <dd>
+                    تظهر كلمة مرور عشوائية لحساب <code>admin</code> مرة واحدة
+                    بعد التثبيت، ويُجبر النظام على تغييرها عند أول دخول.
+                  </dd>
+                </div>
+                <div>
+                  <dt>منافذ الشبكة المحلية</dt>
+                  <dd>
+                    يفتح المثبّت افتراضيًا <code>8080/TCP</code> و<code>47821/UDP</code>
+                    لشبكات <bdi dir="ltr">Private</bdi> و<bdi dir="ltr">Domain</bdi>
+                    فقط دون فتح أي منفذ للشبكات العامة.
+                  </dd>
+                </div>
+                <div>
+                  <dt>أمان التحديثات والنسخ الاحتياطي</dt>
+                  <dd>
+                    التحديثات موقّعة رقميًا بـ Ed25519 وتُوزّع من الخادم المحلي،
+                    مع نسخ احتياطي يومي تلقائي لمدة 30 يومًا. التفاصيل في
+                    <a
+                      class="text-link"
+                      href="https://github.com/patient-systems/patient-adt/blob/main/docs/RUNBOOK.md"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      >دليل التشغيل الفني</a
+                    >.
+                  </dd>
+                </div>
+              </dl>
+            </div>
+          </details>
         </div>
       </section>
 
@@ -524,15 +561,15 @@
               <dt>استخراج تلقائي من الرقم القومي</dt>
               <dd>
                 يتحقق من الرقم القومي المصري المكون من 14 رقمًا ويستخرج تاريخ الميلاد
-                والعمر والجنس والمحافظة، مع السماح بتركه فارغًا لحالات الطوارئ غير
-                المعرّفة.
+                والعمر والجنس والمحافظة تلقائيًا، مع السماح بتركه فارغًا لحالات
+                الطوارئ غير المعرّفة.
               </dd>
             </div>
             <div class="feature-item">
               <dt>حماية من الحفظ المكرر وفقدان البيانات</dt>
               <dd>
-                يولّد الأرقام الطبية وأرقام الدخول داخل معاملات PostgreSQL مع مفتاح
-                منع التكرار لكل نموذج وحفظ مسودة محلي تلقائي عند انقطاع الكهرباء.
+                يولّد أرقام الملفات والدخول مركزيًا لمنع التكرار عند الضغط المزدوج،
+                مع حفظ مسودة محلي تلقائي عند انقطاع الكهرباء.
               </dd>
             </div>
             <div class="feature-item">
@@ -545,23 +582,22 @@
             <div class="feature-item">
               <dt>سرعة كاملة بلوحة المفاتيح</dt>
               <dd>
-                اختصار F1 للحفظ السريع وF5 للتحديث أو إعادة الضبط، وتنقل منطقي بين
+                اختصار F1 للحفظ السريع وF5 للتحديث أو إعادة الضبط، وتنقل سلس بين
                 الحقول مع نافذة تأكيد الطباعة مباشرة بعد الحفظ.
               </dd>
             </div>
             <div class="feature-item">
-              <dt>أرشفة منطقية وصلاحيات واضحة</dt>
+              <dt>صلاحيات واضحة وحماية للسجلات</dt>
               <dd>
-                حسابات موظفين ومسؤولين بكلمات مرور مشفرة Argon2، ولا تُحذف سجلات
-                المرضى أو الحجوزات فعليًا بل تُؤرشف للمسؤولين فقط مع سبب إلغاء
-                وإمكانية الاستعادة.
+                حسابات مستقلة للموظفين والإدارة، ولا تُحذف بيانات المرضى أو الحجوزات
+                فعليًا بل تُؤرشف للمسؤولين فقط مع سبب إلغاء وإمكانية الاستعادة.
               </dd>
             </div>
             <div class="feature-item">
-              <dt>تحديثات موقّعة دون إنترنت</dt>
+              <dt>تحديثات آمنة داخل شبكة المستشفى</dt>
               <dd>
-                يوزّع الخادم المركزي التحديثات الموقّعة رقميًا داخل الشبكة المحلية،
-                ويتحقق من توافق إصدار كل عميل لمنع الأخطاء عند الترقية.
+                يوزّع الخادم المركزي التحديثات الموقّعة تلقائيًا على أجهزة الاستقبال
+                دون الحاجة إلى إنترنت أو المرور على كل جهاز يدويًا.
               </dd>
             </div>
           </dl>
@@ -578,16 +614,16 @@
         </div>
         <div class="footer-links">
           <a
+            href="https://github.com/patient-systems/patient-adt/blob/main/docs/RUNBOOK.md"
+            target="_blank"
+            rel="noopener noreferrer"
+            >دليل التشغيل الفني</a
+          >
+          <a
             href="https://github.com/patient-systems/patient-adt/blob/main/CHANGELOG.md"
             target="_blank"
             rel="noopener noreferrer"
             >سجل الإصدارات</a
-          >
-          <a
-            href="https://github.com/patient-systems/patient-adt/blob/main/docs/RUNBOOK.md"
-            target="_blank"
-            rel="noopener noreferrer"
-            >دليل التشغيل</a
           >
           <a
             href="https://github.com/patient-systems/patient-adt/releases"
@@ -595,10 +631,16 @@
             rel="noopener noreferrer"
             >الإصدارات</a
           >
+          <a
+            href="https://github.com/patient-systems/patient-adt"
+            target="_blank"
+            rel="noopener noreferrer"
+            >GitHub</a
+          >
         </div>
       </div>
     </footer>
 
-    <script src="./app.js?v=6" defer></script>
+    <script src="./app.js?v=7" defer></script>
   </body>
 </html>
