@@ -13,6 +13,8 @@ jobs:
   release-windows:
     name: Build & sign offline Windows server and client installers
     runs-on: windows-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
 
@@ -143,25 +145,28 @@ jobs:
           tagName: ${{ steps.meta.outputs.tag }}
           releaseName: "دخول وخروج المرضى ${{ steps.meta.outputs.tag }}"
           releaseBody: |
+            <div dir="rtl">
+
             ## دخول وخروج المرضى — الإصدار `${{ steps.meta.outputs.tag }}`
 
             اختر الملف المناسب حسب الجهاز:
 
-            ### 1) أجهزة الاستقبال والطوارئ (كل جهاز موظف)
-            - حمّل **`patient-adt_${{ steps.meta.outputs.version }}_x64-setup.exe`** وثبّته مباشرةً (يعمل دون إنترنت على Windows 10 و11).
-
-            ### 2) الجهاز الرئيسي (الخادم — يُثبّت مرة واحدة فقط)
+            ### 1) الجهاز الرئيسي (الخادم — يُثبّت مرة واحدة فقط)
             - حمّل **`patient-adt-server-setup.exe`** وشغّله بصلاحيات المسؤول؛ يثبّت الخادم وقاعدة البيانات ويهيئ الإعدادات تلقائيًا دون إنترنت.
 
-            ---
+            ### 2) أجهزة الاستقبال والطوارئ (كل جهاز موظف)
+            - حمّل **`patient-adt_${{ steps.meta.outputs.version }}_x64-setup.exe`** وثبّته مباشرةً (يعمل دون إنترنت على Windows 10 و11).
+
             <details>
             <summary>ملفات وملاحظات فنية لمدير النظام</summary>
 
             - **الترقية السريعة أو التثبيت اليدوي:** `patient-adt-server.exe`، `patient-adt-seed.exe`، `setup-server.ps1`، `install-server-service.ps1`، `uninstall-server-service.ps1`، `server-SHA256SUMS.txt`.
             - **التحديث التلقائي دون إنترنت داخل الشبكة المحلية:** انسخ `latest.json` وحزمة العميل الموقّعة إلى `UPDATES_DIR`؛ يعيد الخادم كتابة روابط التحميل تلقائيًا لعنوان الشبكة الداخلية.
-            - **ملاحظة Windows SmartScreen:** إن ظهر تحذير أول مرة، اضغط **More info** ثم **Run anyway** بعد التحقق من البصمة إن لزم.
+            - **ملاحظة Windows عند التشغيل الأول:** إن ظهرت رسالة أمان مؤقتة، اضغط **More info** ثم **Run anyway** بعد التحقق من البصمة إن لزم.
             - راجع [دليل التشغيل](https://github.com/${{ github.repository }}/blob/main/docs/RUNBOOK.md) و[سجل التغييرات](https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md).
             </details>
+
+            </div>
           releaseDraft: true
           prerelease: false
           uploadUpdaterJson: true
@@ -219,8 +224,70 @@ jobs:
           foreach ($prop in $manifest.platforms.PSObject.Properties) {
             $prop.Value.url = $canonicalUrl
           }
-          $manifest | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8 $manifestPath
+          $manifestJson = $manifest | ConvertTo-Json -Depth 10
+          [System.IO.File]::WriteAllText($manifestPath, $manifestJson, [System.Text.UTF8Encoding]::new($false))
           gh release upload $env:TAG $manifestPath --clobber
 
           # Atomically publish only after every server, client, checksum, and manifest asset is attached.
           gh release edit $env:TAG --draft=false --latest
+
+  update-pages:
+    name: Sync and deploy official download page (gh-pages)
+    needs: release-windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout release ref (for sync script)
+        uses: actions/checkout@v7
+        with:
+          path: repo
+
+      - name: Checkout gh-pages
+        uses: actions/checkout@v7
+        with:
+          ref: gh-pages
+          path: pages
+
+      - name: Generate release.json and stamp static fallback values
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.release-windows.outputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh release view "$TAG" --repo "$REPO" --json tagName,url,publishedAt,assets > /tmp/release.json
+          python3 repo/scripts/sync-pages-release.py --release-json /tmp/release.json --pages-dir pages
+
+      - name: Commit and push updated gh-pages metadata
+        working-directory: pages
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add release.json index.html
+          if git diff --staged --quiet; then
+            echo "No gh-pages changes to commit."
+          else
+            git commit -m "chore(pages): sync release metadata for ${{ needs.release-windows.outputs.tag }}"
+            git push origin gh-pages
+          fi
+
+      - name: Stage public site files
+        run: |
+          rm -rf _site
+          mkdir -p _site
+          cp -R pages/.nojekyll pages/index.html pages/styles.css pages/app.js pages/release.json pages/assets pages/fonts _site/
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+      - id: deployment
+        uses: actions/deploy-pages@v5
