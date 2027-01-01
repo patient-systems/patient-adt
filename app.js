@@ -2,8 +2,16 @@
   "use strict";
 
   const REPO = "patient-systems/patient-adt";
+  const LOCAL_MANIFEST_URL = "./release.json";
   const API_URL = `https://api.github.com/repos/${REPO}/releases/latest`;
   const RELEASES_URL = `https://github.com/${REPO}/releases`;
+  const SERVER_ASSET_NAMES = [
+    "patient-adt-server.exe",
+    "patient-adt-seed.exe",
+    "setup-server.ps1",
+    "install-server-service.ps1",
+    "uninstall-server-service.ps1",
+  ];
 
   const statusEl = document.getElementById("release-status");
   const heroMetaEl = document.getElementById("hero-release-note");
@@ -18,6 +26,7 @@
   const checksumLink = document.getElementById("checksum-link");
   const releasePageLink = document.getElementById("release-page-link");
   const serverFilesList = document.getElementById("server-files-list");
+  const previewServerVersion = document.getElementById("preview-server-version");
 
   function bindDownloadFeedback() {
     const triggers = document.querySelectorAll("[data-direct-download]");
@@ -40,130 +49,183 @@
     return `${Math.round(bytes / 1024)} KB`;
   }
 
+  function createBdi(text) {
+    const bdi = document.createElement("bdi");
+    bdi.dir = "ltr";
+    bdi.textContent = text;
+    return bdi;
+  }
+
+  function setButtonLabel(button, label, sizeLabel) {
+    button.textContent = "";
+    if (!sizeLabel) {
+      button.textContent = label;
+      return;
+    }
+    button.append(
+      document.createTextNode(`${label} (`),
+      createBdi(sizeLabel),
+      document.createTextNode(")"),
+    );
+  }
+
+  function setMetaLine(element, tag, sizeLabel, suffix) {
+    element.textContent = "";
+    let hasPrev = false;
+    const addSep = () => {
+      if (hasPrev) element.append(document.createTextNode(" · "));
+      hasPrev = true;
+    };
+    if (tag) {
+      addSep();
+      element.append(document.createTextNode("الإصدار "), createBdi(tag));
+    }
+    addSep();
+    element.append(createBdi("Windows 10/11"));
+    if (sizeLabel) {
+      addSep();
+      element.append(createBdi(sizeLabel));
+    }
+    if (suffix) {
+      addSep();
+      element.append(document.createTextNode(suffix));
+    }
+  }
+
   function findAsset(assets, predicate) {
     return assets.find((a) => a && typeof a.name === "string" && predicate(a.name));
   }
 
+  function normalizeGitHubApiRelease(release) {
+    const assets = Array.isArray(release.assets) ? release.assets : [];
+    const toEntry = (asset) =>
+      asset
+        ? {
+            name: asset.name,
+            size: Number(asset.size) || 0,
+            url: asset.browser_download_url,
+          }
+        : null;
+
+    const msi = findAsset(assets, (n) => /\.msi$/i.test(n));
+    const exeInstaller = findAsset(assets, (n) => /^patient-adt_.*setup\.exe$/i.test(n));
+    const primaryClient = exeInstaller || msi;
+    const altClient = exeInstaller && msi ? msi : null;
+    const serverSetup = findAsset(assets, (n) => /^patient-adt-server-setup\.exe$/i.test(n));
+    const checksums = findAsset(assets, (n) => /SHA256SUMS\.txt$/i.test(n));
+    const serverFiles = SERVER_ASSET_NAMES.map((target) =>
+      toEntry(findAsset(assets, (n) => n.toLowerCase() === target)),
+    ).filter(Boolean);
+
+    return {
+      tag_name: typeof release.tag_name === "string" ? release.tag_name : "",
+      html_url: typeof release.html_url === "string" ? release.html_url : "",
+      published_at: typeof release.published_at === "string" ? release.published_at : "",
+      client: toEntry(primaryClient),
+      client_alt: toEntry(altClient),
+      server: toEntry(serverSetup),
+      checksums: toEntry(checksums),
+      server_files: serverFiles,
+    };
+  }
+
+  function renderRelease(manifest) {
+    const tag = manifest && typeof manifest.tag_name === "string" ? manifest.tag_name : "";
+    if (!tag && !manifest?.client && !manifest?.server) return;
+
+    if (previewServerVersion && tag) {
+      previewServerVersion.textContent = tag;
+    }
+
+    if (releasePageLink && manifest.html_url) {
+      releasePageLink.href = manifest.html_url;
+    }
+
+    if (manifest.client && manifest.client.url) {
+      const sizeLabel = formatSize(manifest.client.size);
+      if (heroDownloadBtn) heroDownloadBtn.href = manifest.client.url;
+      if (clientBtn) {
+        clientBtn.href = manifest.client.url;
+        setButtonLabel(clientBtn, "تحميل تطبيق الاستقبال", sizeLabel);
+      }
+      if (clientMeta) setMetaLine(clientMeta, tag, sizeLabel, "");
+      if (heroMetaEl) setMetaLine(heroMetaEl, tag, sizeLabel, "يعمل دون إنترنت");
+    }
+
+    if (manifest.client_alt && manifest.client_alt.url && clientAlt) {
+      clientAlt.href = manifest.client_alt.url;
+      setButtonLabel(clientAlt, "نسخة بديلة", formatSize(manifest.client_alt.size));
+      clientAlt.hidden = false;
+    }
+
+    if (tag && statusEl) {
+      statusEl.textContent = "";
+      statusEl.append(
+        document.createTextNode("لتشغيل النظام في المستشفى تحتاج ملفين فقط (الإصدار "),
+        createBdi(tag),
+        document.createTextNode("): تطبيق لكل جهاز استقبال، وخادم واحد يُثبّت مرة واحدة على الجهاز الرئيسي."),
+      );
+    }
+
+    if (manifest.server && manifest.server.url) {
+      const sizeLabel = formatSize(manifest.server.size);
+      if (heroServerLink) heroServerLink.href = manifest.server.url;
+      if (serverBtn) {
+        serverBtn.href = manifest.server.url;
+        setButtonLabel(serverBtn, "تحميل الخادم المركزي", sizeLabel);
+      }
+      if (serverMeta) setMetaLine(serverMeta, tag, sizeLabel, "");
+    } else if (serverBtn) {
+      serverBtn.href = manifest.html_url || RELEASES_URL;
+    }
+
+    const serverFiles = Array.isArray(manifest.server_files) ? manifest.server_files : [];
+    if (serverFilesList && serverFiles.length > 0) {
+      serverFilesList.innerHTML = "";
+      for (const asset of serverFiles) {
+        if (!asset || !asset.url || !asset.name) continue;
+        const li = document.createElement("li");
+        const a = document.createElement("a");
+        a.href = asset.url;
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        a.dir = "ltr";
+        const sz = formatSize(asset.size);
+        a.textContent = sz ? `${asset.name} (${sz})` : asset.name;
+        li.appendChild(a);
+        serverFilesList.appendChild(li);
+      }
+      serverFilesList.hidden = false;
+    }
+
+    if (manifest.checksums && manifest.checksums.url && checksumLink) {
+      checksumLink.href = manifest.checksums.url;
+      checksumLink.hidden = false;
+    }
+  }
+
   async function hydrateLatestRelease() {
+    // Prefer same-origin ./release.json synced by release.yml (zero GitHub API rate-limit risk).
+    try {
+      const localRes = await fetch(LOCAL_MANIFEST_URL, { cache: "no-cache" });
+      if (localRes.ok) {
+        const localManifest = await localRes.json();
+        renderRelease(localManifest);
+        return;
+      }
+    } catch {
+      // Fall through to GitHub API.
+    }
+
     try {
       const res = await fetch(API_URL, {
         headers: { Accept: "application/vnd.github+json" },
       });
-      if (!res.ok) {
-        return;
-      }
+      if (!res.ok) return;
       const release = await res.json();
-      const assets = Array.isArray(release.assets) ? release.assets : [];
-      const tag = typeof release.tag_name === "string" ? release.tag_name : "";
-
-      if (releasePageLink && release.html_url) {
-        releasePageLink.href = release.html_url;
-      }
-
-      const msi = findAsset(assets, (n) => /\.msi$/i.test(n));
-      const exeInstaller = findAsset(assets, (n) => /^patient-adt_.*setup\.exe$/i.test(n));
-      const primaryClient = exeInstaller || msi;
-      const secondaryClient = exeInstaller && msi ? msi : null;
-
-      if (primaryClient) {
-        const sizeLabel = formatSize(primaryClient.size);
-        if (heroDownloadBtn) {
-          heroDownloadBtn.href = primaryClient.browser_download_url;
-        }
-        if (clientBtn) {
-          clientBtn.href = primaryClient.browser_download_url;
-          clientBtn.textContent = sizeLabel
-            ? `تحميل تطبيق الاستقبال (${sizeLabel})`
-            : "تحميل تطبيق الاستقبال";
-        }
-        if (clientMeta) {
-          const parts = [];
-          if (tag) parts.push(`الإصدار ${tag}`);
-          parts.push("Windows 10 و11");
-          if (sizeLabel) parts.push(sizeLabel);
-          clientMeta.textContent = parts.join(" · ");
-        }
-        if (heroMetaEl) {
-          const summaryParts = [];
-          if (tag) summaryParts.push(`الإصدار ${tag}`);
-          summaryParts.push("Windows 10 و11");
-          if (sizeLabel) summaryParts.push(sizeLabel);
-          summaryParts.push("يعمل دون إنترنت");
-          heroMetaEl.textContent = summaryParts.join(" · ");
-        }
-      }
-
-      if (secondaryClient && clientAlt) {
-        clientAlt.href = secondaryClient.browser_download_url;
-        clientAlt.textContent = `نسخة بديلة (${formatSize(secondaryClient.size)})`;
-        clientAlt.hidden = false;
-      }
-
-      if (tag && statusEl) {
-        statusEl.textContent = `لتشغيل النظام في المستشفى تحتاج ملفين فقط (الإصدار ${tag}): تطبيق لكل جهاز استقبال، وخادم واحد يُثبّت مرة واحدة على الجهاز الرئيسي.`;
-      }
-
-      const serverSetupExe = findAsset(
-        assets,
-        (n) => /^patient-adt-server-setup\.exe$/i.test(n),
-      );
-      const serverNames = [
-        "patient-adt-server.exe",
-        "patient-adt-seed.exe",
-        "setup-server.ps1",
-        "install-server-service.ps1",
-        "uninstall-server-service.ps1",
-      ];
-      const serverAssets = serverNames
-        .map((target) => findAsset(assets, (n) => n.toLowerCase() === target))
-        .filter(Boolean);
-      const checksums = findAsset(assets, (n) => /SHA256SUMS\.txt$/i.test(n));
-
-      if (serverSetupExe) {
-        const sizeLabel = formatSize(serverSetupExe.size);
-        if (heroServerLink) {
-          heroServerLink.href = serverSetupExe.browser_download_url;
-        }
-        if (serverBtn) {
-          serverBtn.href = serverSetupExe.browser_download_url;
-          serverBtn.textContent = sizeLabel
-            ? `تحميل الخادم المركزي (${sizeLabel})`
-            : "تحميل الخادم المركزي";
-        }
-        if (serverMeta) {
-          const parts = [];
-          if (tag) parts.push(`الإصدار ${tag}`);
-          parts.push("Windows 10 و11");
-          if (sizeLabel) parts.push(sizeLabel);
-          serverMeta.textContent = parts.join(" · ");
-        }
-      } else if (serverBtn) {
-        serverBtn.href = release.html_url || RELEASES_URL;
-      }
-
-      if (serverFilesList && serverAssets.length > 0) {
-        serverFilesList.innerHTML = "";
-        for (const asset of serverAssets) {
-          const li = document.createElement("li");
-          const a = document.createElement("a");
-          a.href = asset.browser_download_url;
-          a.target = "_blank";
-          a.rel = "noopener noreferrer";
-          a.dir = "ltr";
-          const sz = formatSize(asset.size);
-          a.textContent = sz ? `${asset.name} (${sz})` : asset.name;
-          li.appendChild(a);
-          serverFilesList.appendChild(li);
-        }
-        serverFilesList.hidden = false;
-      }
-
-      if (checksums && checksumLink) {
-        checksumLink.href = checksums.browser_download_url;
-        checksumLink.hidden = false;
-      }
+      renderRelease(normalizeGitHubApiRelease(release));
     } catch {
-      // Quietly keep the safe static direct-download fallback URLs.
+      // Quietly keep the safe static direct-download fallback URLs baked into index.html.
     }
   }
 

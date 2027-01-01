@@ -1,0 +1,48 @@
+{
+  "tag_name": "v0.1.0",
+  "html_url": "https://github.com/patient-systems/patient-adt/releases/tag/v0.1.0",
+  "published_at": "2027-01-01T15:30:51Z",
+  "client": {
+    "name": "patient-adt_0.1.0_x64-setup.exe",
+    "size": 303520672,
+    "url": "https://github.com/patient-systems/patient-adt/releases/download/v0.1.0/patient-adt_0.1.0_x64-setup.exe"
+  },
+  "client_alt": null,
+  "server": {
+    "name": "patient-adt-server-setup.exe",
+    "size": 413786522,
+    "url": "https://github.com/patient-systems/patient-adt/releases/download/v0.1.0/patient-adt-server-setup.exe"
+  },
+  "checksums": {
+    "name": "server-SHA256SUMS.txt",
+    "size": 548,
+    "url": "https://github.com/patient-systems/patient-adt/releases/download/v0.1.0/server-SHA256SUMS.txt"
+  },
+  "server_files": [
+    {
+      "name": "patient-adt-server.exe",
+      "size": 6082560,
+      "url": "https://github.com/patient-systems/patient-adt/releases/download/v0.1.0/patient-adt-server.exe"
+    },
+    {
+      "name": "patient-adt-seed.exe",
+      "size": 2324480,
+      "url": "https://github.com/patient-systems/patient-adt/releases/download/v0.1.0/patient-adt-seed.exe"
+    },
+    {
+      "name": "setup-server.ps1",
+      "size": 10876,
+      "url": "https://github.com/patient-systems/patient-adt/releases/download/v0.1.0/setup-server.ps1"
+    },
+    {
+      "name": "install-server-service.ps1",
+      "size": 2814,
+      "url": "https://github.com/patient-systems/patient-adt/releases/download/v0.1.0/install-server-service.ps1"
+    },
+    {
+      "name": "uninstall-server-service.ps1",
+      "size": 832,
+      "url": "https://github.com/patient-systems/patient-adt/releases/download/v0.1.0/uninstall-server-service.ps1"
+    }
+  ]
+}
