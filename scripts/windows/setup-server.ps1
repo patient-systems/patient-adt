@@ -1,7 +1,7 @@
 ﻿#Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    Non-interactive, idempotent, zero-popup Windows setup for patient-adt-server.
+    Non-interactive, idempotent, hidden Windows setup for patient-adt-server.
     Uses a private isolated PostgreSQL 16 portable cluster in C:\ProgramData\patient-adt\pgdata
     on dedicated port 5439 (never collides with any existing PostgreSQL on port 5432,
     never prompts for a superuser password, and never loses generated secrets).

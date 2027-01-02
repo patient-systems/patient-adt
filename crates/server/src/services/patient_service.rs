@@ -73,7 +73,7 @@ pub fn validate_patient_input(
         None => None,
     };
 
-    // Keep Age and Date of Birth strictly synchronized.
+    // Keep age and date of birth synchronized.
     match (date_of_birth, age_years) {
         (Some(dob), _) => {
             let computed = calculate_age_years(dob, today)

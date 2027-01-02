@@ -1,7 +1,7 @@
 ﻿; All-in-one silent offline Windows installer for patient-adt-server.
 ; Bundles trimmed portable PostgreSQL 16 binaries (private isolated cluster on port 5439),
 ; VC++ runtime redistributable (installed silently only if missing), and patient-adt-server.
-; Runs setup completely hidden with ZERO PowerShell/console popups.
+; Runs setup hidden without PowerShell/console windows.
 
 #ifndef AppVersion
   #define AppVersion "0.1.0"
@@ -64,7 +64,7 @@ Source: "{#PgPortableDir}\*"; DestDir: "{app}\pgsql"; Flags: ignoreversion recur
 Source: "{#VcRedistPath}"; DestDir: "{tmp}"; Flags: deleteafterinstall
 
 [Run]
-; Completely hidden setup — ZERO console/PowerShell windows shown to the user.
+; Hidden setup without console/PowerShell windows shown to the user.
 Filename: "powershell.exe"; \
   Parameters: "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File ""{app}\setup-server.ps1"" -InstallDir ""{app}"" -DataDir ""{commonappdata}\patient-adt"" -VcRedistExe ""{tmp}\vc_redist.x64.exe"""; \
   Flags: waituntilterminated runhidden; \

@@ -86,7 +86,7 @@ async fn run_server_async(
         .acquire_timeout(Duration::from_secs(10))
         .after_connect(|conn, _meta| {
             Box::pin(async move {
-                // Guarantee UTC timezone for every session.
+                // Enforce UTC timezone for every session.
                 sqlx::query("SET TIME ZONE 'UTC'").execute(conn).await?;
                 Ok(())
             })
@@ -95,7 +95,7 @@ async fn run_server_async(
         .await
         .map_err(|e| format!("Failed to connect to PostgreSQL: {e}"))?;
 
-    // Run embedded migrations safely on startup so upgrades never lose data.
+    // Run embedded migrations on startup so upgrades preserve existing data.
     sqlx::migrate!("./migrations")
         .run(&pool)
         .await

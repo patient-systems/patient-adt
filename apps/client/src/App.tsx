@@ -270,7 +270,7 @@ export function App() {
         : prev,
     );
     await loadWorkspaceBootstrap();
-    notify("تم إعداد النظام بنجاح. مرحبًا بك!");
+    notify("تم إعداد النظام بنجاح.");
   };
 
   const handleLogin = async (username: string, password: string) => {

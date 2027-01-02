@@ -9,7 +9,7 @@ use tokio::sync::watch;
 
 use crate::state::AppState;
 
-/// Spawns the zero-config LAN discovery service:
+/// Spawns the LAN UDP discovery service:
 /// 1) Listens for direct UDP probe messages (`patient-adt:discover:v1`) and replies immediately.
 /// 2) Periodically broadcasts a lightweight `DiscoveryBeacon` to `255.255.255.255:<port>`.
 pub async fn run_discovery_loop(state: AppState, mut shutdown_rx: watch::Receiver<bool>) {

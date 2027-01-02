@@ -1,4 +1,4 @@
-/* Strictly uses CSS logical properties (inline-start / inline-end / block) for RTL purity. */
+/* Uses CSS logical properties (inline-start / inline-end / block) for RTL layout. */
 
 *,
 *::before,

@@ -63,7 +63,7 @@ fn parse_discovery_packet(
     })
 }
 
-/// Zero-config LAN UDP discovery: sends broadcast probes on global/subnet/loopback
+/// LAN UDP discovery: sends broadcast probes on global/subnet/loopback
 /// AND passively listens on the discovery port (when free) to catch periodic server beacons.
 #[tauri::command]
 pub async fn discover_server(

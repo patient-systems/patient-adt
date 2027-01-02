@@ -260,7 +260,7 @@ pub async fn create_admission(
         ));
     }
 
-    // 5. Generate sequential Admission Number (YYYY + 6-digit sequence) strictly inside the DB transaction.
+    // 5. Generate sequential Admission Number (YYYY + 6-digit sequence) inside the DB transaction.
     let admission_id = Uuid::new_v4();
     let admission_number =
         admission_repo::next_admission_number_tx(&mut tx, now_utc.year()).await?;
