@@ -1,34 +1,34 @@
 {
-  "tag_name": "v0.1.2",
-  "html_url": "https://github.com/patient-systems/patient-adt/releases/tag/v0.1.2",
-  "published_at": "2027-01-02T14:53:18Z",
+  "tag_name": "v0.1.6",
+  "html_url": "https://github.com/patient-systems/patient-adt/releases/tag/v0.1.6",
+  "published_at": "2027-01-02T17:24:41Z",
   "bundle": {
-    "name": "patient-adt-v0.1.2-windows-bundle.zip",
-    "size": 359160425,
-    "url": "https://github.com/patient-systems/patient-adt/releases/download/v0.1.2/patient-adt-v0.1.2-windows-bundle.zip"
+    "name": "patient-adt-v0.1.6-windows-bundle.zip",
+    "size": 359204111,
+    "url": "https://github.com/patient-systems/patient-adt/releases/download/v0.1.6/patient-adt-v0.1.6-windows-bundle.zip"
   },
   "manual_server": {
     "name": "patient-adt-manual-server.zip",
-    "size": 3474098,
-    "url": "https://github.com/patient-systems/patient-adt/releases/download/v0.1.2/patient-adt-manual-server.zip"
+    "size": 3519097,
+    "url": "https://github.com/patient-systems/patient-adt/releases/download/v0.1.6/patient-adt-manual-server.zip"
   },
   "client": {
-    "name": "patient-adt_0.1.2_x64-setup.exe",
-    "size": 303578196,
-    "url": "https://github.com/patient-systems/patient-adt/releases/download/v0.1.2/patient-adt_0.1.2_x64-setup.exe"
+    "name": "patient-adt_0.1.6_x64-setup.exe",
+    "size": 303590086,
+    "url": "https://github.com/patient-systems/patient-adt/releases/download/v0.1.6/patient-adt_0.1.6_x64-setup.exe"
   },
   "client_alt": null,
   "server": {
     "name": "patient-adt-server-setup.exe",
-    "size": 55580769,
-    "url": "https://github.com/patient-systems/patient-adt/releases/download/v0.1.2/patient-adt-server-setup.exe"
+    "size": 55612565,
+    "url": "https://github.com/patient-systems/patient-adt/releases/download/v0.1.6/patient-adt-server-setup.exe"
   },
   "checksums": null,
   "server_files": [
     {
       "name": "patient-adt-manual-server.zip",
-      "size": 3474098,
-      "url": "https://github.com/patient-systems/patient-adt/releases/download/v0.1.2/patient-adt-manual-server.zip"
+      "size": 3519097,
+      "url": "https://github.com/patient-systems/patient-adt/releases/download/v0.1.6/patient-adt-manual-server.zip"
     }
   ]
 }
