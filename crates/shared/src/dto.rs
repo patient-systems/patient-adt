@@ -331,6 +331,10 @@ pub struct AdmissionListQuery {
     pub status: Option<String>,
     #[serde(default)]
     pub today_only: bool,
+    #[serde(default, with = "crate::date_serde::iso_date_option")]
+    pub from_date: Option<Date>,
+    #[serde(default, with = "crate::date_serde::iso_date_option")]
+    pub to_date: Option<Date>,
     #[serde(default)]
     pub include_archived: bool,
     #[serde(default = "default_page")]

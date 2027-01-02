@@ -12,14 +12,11 @@ import { ServerSettingsModal } from "./components/ServerSettingsModal";
 import { StatusBar } from "./components/StatusBar";
 import { TabBar, type WorkspaceTab } from "./components/TabBar";
 import { UpdateBanner } from "./components/UpdateBanner";
+import { useServerConnection } from "./hooks/useServerConnection";
 import { createApiClient, HttpApiError, logLocalWarning, reportClientError } from "./services/api";
 import {
-  getAppVersion,
   getLocalPrintModeOverride,
-  probeServer,
-  resolveServerConnection,
   setLocalPrintModeOverride,
-  type ConnectionSnapshot,
 } from "./services/connection";
 import {
   checkForAppUpdate,
@@ -45,9 +42,19 @@ const EMPTY_MASTER_DATA: MasterDataBundle = {
 const SESSION_TOKEN_KEY = "patient_adt_session_token";
 
 export function App() {
-  const [clientVersion, setClientVersion] = useState(__APP_VERSION__);
-  const [connection, setConnection] = useState<ConnectionSnapshot | null>(null);
-  const [connecting, setConnecting] = useState(true);
+  const {
+    clientVersion,
+    versionRef,
+    connection,
+    setConnection,
+    connectionRef,
+    connecting,
+    networkLostBanner,
+    setNetworkLostBanner,
+    updateVersion,
+    setUpdateVersion,
+    runDiscovery,
+  } = useServerConnection();
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const [token, setToken] = useState<string | null>(() =>
@@ -79,21 +86,14 @@ export function App() {
   const [printTarget, setPrintTarget] = useState<AdmissionDto | null>(null);
 
   // Notifications & Updates
-  const [networkLostBanner, setNetworkLostBanner] = useState(false);
   const [toast, setToast] = useState<{ message: string; isError: boolean } | null>(null);
-  const [updateVersion, setUpdateVersion] = useState<string | null>(null);
   const [mandatoryUpdateMsg, setMandatoryUpdateMsg] = useState<string | null>(null);
   const [updateDownloading, setUpdateDownloading] = useState(false);
   const [updateReadyRestart, setUpdateReadyRestart] = useState(false);
   const [updateError, setUpdateError] = useState<string | null>(null);
 
-  const connectionRef = useRef<ConnectionSnapshot | null>(null);
   const tokenRef = useRef<string | null>(null);
-  const versionRef = useRef(__APP_VERSION__);
-  const pollInFlightRef = useRef(false);
-  connectionRef.current = connection;
   tokenRef.current = token;
-  versionRef.current = clientVersion;
 
   const notify = useCallback((message: string, isError = false) => {
     setToast({ message, isError });
@@ -133,29 +133,6 @@ export function App() {
     [],
   );
 
-  // Initial app version & LAN auto-discovery + self-healing connection
-  const runDiscovery = useCallback(async () => {
-    setConnecting(true);
-    try {
-      const snap = await resolveServerConnection();
-      setConnection(snap);
-      if (snap?.connected) {
-        setNetworkLostBanner(false);
-        const upd = await checkForAppUpdate(snap.baseUrl);
-        if (upd?.available && upd.version) {
-          setUpdateVersion(upd.version);
-        }
-      }
-    } finally {
-      setConnecting(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void getAppVersion().then((v) => setClientVersion(v));
-    void runDiscovery();
-  }, [runDiscovery]);
-
   // Capture unhandled webview errors and rejected promises cleanly.
   useEffect(() => {
     const onError = (event: ErrorEvent) => {
@@ -184,50 +161,7 @@ export function App() {
       window.removeEventListener("error", onError);
       window.removeEventListener("unhandledrejection", onUnhandledRejection);
     };
-  }, []);
-
-  // Periodic health polling with automatic self-healing LAN rediscovery when disconnected.
-  useEffect(() => {
-    const interval = window.setInterval(async () => {
-      const current = connectionRef.current;
-      if (!current || pollInFlightRef.current) {
-        return;
-      }
-      pollInFlightRef.current = true;
-      try {
-        const { health, latencyMs } = await probeServer(current.baseUrl);
-        setNetworkLostBanner(false);
-        setConnection({
-          baseUrl: current.baseUrl,
-          serverName: health.server_name,
-          serverVersion: health.server_version,
-          hospitalName: health.hospital_name,
-          showHospitalNameOnLogin: health.show_hospital_name_on_login,
-          connected: health.db_connected,
-          setupRequired: Boolean(health.setup_required),
-          latencyMs,
-          manual: current.manual,
-        });
-      } catch (err) {
-        void logLocalWarning(
-          err instanceof Error ? err.message : String(err),
-          "healthPoll",
-        );
-        // Attempt silent self-healing discovery in the background (DHCP IP may have changed).
-        const recovered = await resolveServerConnection();
-        if (recovered) {
-          setNetworkLostBanner(false);
-          setConnection(recovered);
-        } else {
-          setNetworkLostBanner(true);
-          setConnection((prev) => (prev ? { ...prev, connected: false } : prev));
-        }
-      } finally {
-        pollInFlightRef.current = false;
-      }
-    }, 15000);
-    return () => window.clearInterval(interval);
-  }, []);
+  }, [connectionRef, versionRef]);
 
   const loadWorkspaceBootstrap = useCallback(async () => {
     try {

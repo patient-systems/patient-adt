@@ -191,6 +191,8 @@ export function createApiClient(hooks: ApiClientHooks) {
       search?: string;
       status?: string;
       todayOnly?: boolean;
+      fromDate?: string;
+      toDate?: string;
       includeArchived?: boolean;
       page: number;
       pageSize: number;
@@ -199,6 +201,8 @@ export function createApiClient(hooks: ApiClientHooks) {
       if (params.search?.trim()) qs.set("search", params.search.trim());
       if (params.status && params.status !== "all") qs.set("status", params.status);
       if (params.todayOnly) qs.set("today_only", "true");
+      if (params.fromDate?.trim()) qs.set("from_date", params.fromDate.trim());
+      if (params.toDate?.trim()) qs.set("to_date", params.toDate.trim());
       if (params.includeArchived) qs.set("include_archived", "true");
       qs.set("page", String(params.page));
       qs.set("page_size", String(params.pageSize));

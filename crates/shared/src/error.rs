@@ -17,6 +17,7 @@ pub enum ErrorCode {
     UpgradeRequired,
     BackupUnavailable,
     BackupFailed,
+    RateLimited,
     DatabaseError,
     InternalError,
 }

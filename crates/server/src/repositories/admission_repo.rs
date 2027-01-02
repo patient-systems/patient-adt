@@ -137,11 +137,14 @@ pub async fn get_admission_by_id_tx(
         .map(|opt| opt.map(|r| r.to_dto()))
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn list_admissions(
     pool: &PgPool,
     search_pattern: Option<&str>,
     status_filter: Option<&str>,
     today_only: bool,
+    from_utc: Option<OffsetDateTime>,
+    to_utc_exclusive: Option<OffsetDateTime>,
     include_archived: bool,
     page: i64,
     page_size: i64,
@@ -158,22 +161,26 @@ pub async fn list_admissions(
         WHERE ($1::boolean OR a.deleted_at IS NULL)
           AND ($2::text IS NULL OR a.status = $2)
           AND (NOT $3::boolean OR a.admitted_at >= date_trunc('day', NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')
+          AND ($4::timestamptz IS NULL OR a.admitted_at >= $4)
+          AND ($5::timestamptz IS NULL OR a.admitted_at < $5)
           AND (
-            $4::text IS NULL
-            OR LOWER(p.full_name) LIKE LOWER($4)
-            OR COALESCE(p.national_id, '') LIKE $4
-            OR COALESCE(p.phone, '') LIKE $4
-            OR p.medical_number LIKE $4
-            OR a.admission_number LIKE $4
-            OR LOWER(d.name) LIKE LOWER($4)
-            OR UPPER(d.code) LIKE UPPER($4)
-            OR LOWER(COALESCE(dg.name, '')) LIKE LOWER($4)
+            $6::text IS NULL
+            OR LOWER(p.full_name) LIKE LOWER($6)
+            OR COALESCE(p.national_id, '') LIKE $6
+            OR COALESCE(p.phone, '') LIKE $6
+            OR p.medical_number LIKE $6
+            OR a.admission_number LIKE $6
+            OR LOWER(d.name) LIKE LOWER($6)
+            OR UPPER(d.code) LIKE UPPER($6)
+            OR LOWER(COALESCE(dg.name, '')) LIKE LOWER($6)
           )
         "#,
     )
     .bind(include_archived)
     .bind(status_filter)
     .bind(today_only)
+    .bind(from_utc)
+    .bind(to_utc_exclusive)
     .bind(search_pattern)
     .fetch_one(pool)
     .await?;
@@ -208,24 +215,28 @@ pub async fn list_admissions(
         WHERE ($1::boolean OR a.deleted_at IS NULL)
           AND ($2::text IS NULL OR a.status = $2)
           AND (NOT $3::boolean OR a.admitted_at >= date_trunc('day', NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')
+          AND ($4::timestamptz IS NULL OR a.admitted_at >= $4)
+          AND ($5::timestamptz IS NULL OR a.admitted_at < $5)
           AND (
-            $4::text IS NULL
-            OR LOWER(p.full_name) LIKE LOWER($4)
-            OR COALESCE(p.national_id, '') LIKE $4
-            OR COALESCE(p.phone, '') LIKE $4
-            OR p.medical_number LIKE $4
-            OR a.admission_number LIKE $4
-            OR LOWER(d.name) LIKE LOWER($4)
-            OR UPPER(d.code) LIKE UPPER($4)
-            OR LOWER(COALESCE(dg.name, '')) LIKE LOWER($4)
+            $6::text IS NULL
+            OR LOWER(p.full_name) LIKE LOWER($6)
+            OR COALESCE(p.national_id, '') LIKE $6
+            OR COALESCE(p.phone, '') LIKE $6
+            OR p.medical_number LIKE $6
+            OR a.admission_number LIKE $6
+            OR LOWER(d.name) LIKE LOWER($6)
+            OR UPPER(d.code) LIKE UPPER($6)
+            OR LOWER(COALESCE(dg.name, '')) LIKE LOWER($6)
           )
         ORDER BY a.admitted_at DESC
-        LIMIT $5 OFFSET $6
+        LIMIT $7 OFFSET $8
         "#,
     )
     .bind(include_archived)
     .bind(status_filter)
     .bind(today_only)
+    .bind(from_utc)
+    .bind(to_utc_exclusive)
     .bind(search_pattern)
     .bind(page_size)
     .bind(offset)

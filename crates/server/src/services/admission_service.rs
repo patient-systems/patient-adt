@@ -35,11 +35,27 @@ pub async fn list_admissions(
         _ => None,
     };
 
+    if let (Some(from_d), Some(to_d)) = (query.from_date, query.to_date)
+        && from_d > to_d
+    {
+        return Err(AppError::validation(
+            "تاريخ البداية لا يمكن أن يكون بعد تاريخ النهاية.",
+        ));
+    }
+
+    let from_utc = query.from_date.map(|d| d.midnight().assume_utc());
+    let to_utc_exclusive = query
+        .to_date
+        .and_then(|d| d.next_day())
+        .map(|d| d.midnight().assume_utc());
+
     let (items, total) = admission_repo::list_admissions(
         pool,
         search_pattern.as_deref(),
         status_filter,
         query.today_only,
+        from_utc,
+        to_utc_exclusive,
         include_archived,
         page,
         page_size,

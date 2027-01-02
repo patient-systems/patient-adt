@@ -4,8 +4,10 @@ mod config;
 mod discovery;
 mod error;
 mod handlers;
+mod housekeeping;
 mod logging;
 mod middleware;
+mod rate_limit;
 mod repositories;
 mod seed_data;
 mod service;
@@ -19,7 +21,7 @@ use sqlx::postgres::PgPoolOptions;
 use tokio::sync::watch;
 
 use crate::config::Config;
-use crate::repositories::{auth_repo, backup_repo, settings_repo};
+use crate::repositories::{backup_repo, settings_repo};
 use crate::state::AppState;
 
 fn main() -> Result<(), String> {
@@ -100,12 +102,8 @@ async fn run_server_async(
         .map_err(|e| format!("Failed to run database migrations: {e}"))?;
     tracing::info!("Database migrations are up to date");
 
-    // Clean expired sessions and mark any interrupted backups on boot.
-    match auth_repo::delete_expired_sessions(&pool).await {
-        Ok(removed) if removed > 0 => tracing::info!(removed, "Purged expired sessions"),
-        Ok(_) => {}
-        Err(err) => tracing::warn!(error = %err, "Failed to purge expired sessions on startup"),
-    }
+    // Purge expired sessions/idempotency keys and mark any interrupted backups on boot.
+    housekeeping::run_housekeeping_once(&pool).await;
     match backup_repo::mark_stale_running_backups_failed(&pool).await {
         Ok(fixed) if fixed > 0 => tracing::warn!(fixed, "Marked interrupted backup runs as failed"),
         Ok(_) => {}
@@ -124,13 +122,17 @@ async fn run_server_async(
 
     let state = AppState::new(pool.clone(), config.clone(), initial_hospital_name);
 
-    // Spawn background UDP LAN discovery and daily pg_dump backup scheduler.
+    // Spawn background UDP LAN discovery, daily pg_dump backup scheduler, and DB housekeeping.
     let discovery_handle = tokio::spawn(discovery::run_discovery_loop(
         state.clone(),
         shutdown_rx.clone(),
     ));
     let backup_handle = tokio::spawn(backup::run_backup_scheduler(
         state.clone(),
+        shutdown_rx.clone(),
+    ));
+    let housekeeping_handle = tokio::spawn(housekeeping::run_housekeeping_loop(
+        pool.clone(),
         shutdown_rx.clone(),
     ));
 
@@ -141,7 +143,7 @@ async fn run_server_async(
 
     tracing::info!(%addr, "HTTP API listening");
 
-    let router = app::build_router(state);
+    let router = app::build_router(state).into_make_service_with_connect_info::<SocketAddr>();
     let serve_res = axum::serve(listener, router)
         .with_graceful_shutdown(async move {
             while !*shutdown_rx.borrow() {
@@ -155,6 +157,7 @@ async fn run_server_async(
 
     let _ = discovery_handle.await;
     let _ = backup_handle.await;
+    let _ = housekeeping_handle.await;
 
     // Drain and close PostgreSQL pool cleanly.
     pool.close().await;

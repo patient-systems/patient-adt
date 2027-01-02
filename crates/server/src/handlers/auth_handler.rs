@@ -1,5 +1,7 @@
+use std::net::SocketAddr;
+
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{ConnectInfo, Path, State};
 use axum::http::StatusCode;
 use patient_adt_shared::{
     ChangePasswordRequest, CreateUserRequest, FirstRunSetupRequest, LoginRequest, LoginResponse,
@@ -22,9 +24,18 @@ pub async fn first_run_setup(
 
 pub async fn login(
     State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     Json(req): Json<LoginRequest>,
 ) -> AppResult<Json<LoginResponse>> {
-    let res = auth_service::login(&state.pool, req, state.config.session_ttl_hours).await?;
+    let client_ip = peer.ip().to_string();
+    let res = auth_service::login(
+        &state.pool,
+        &state.login_rate_limiter,
+        &client_ip,
+        req,
+        state.config.session_ttl_hours,
+    )
+    .await?;
     Ok(Json(res))
 }
 

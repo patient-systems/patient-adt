@@ -4,6 +4,7 @@ import {
   Archive,
   CalendarDays,
   CheckCircle2,
+  Download,
   Edit3,
   LogOut,
   Plus,
@@ -19,6 +20,7 @@ import type {
   UserSummary,
 } from "../types/api";
 import { formatLocalDateTime } from "../utils/format";
+import { exportAdmissionsCsv } from "../utils/csvExport";
 import { ConfirmModal } from "./ConfirmModal";
 
 interface HomeTabProps {
@@ -47,8 +49,11 @@ export function HomeTab({
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "admitted" | "discharged">("all");
   const [todayOnly, setTodayOnly] = useState(false);
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
   const [includeArchived, setIncludeArchived] = useState(archivedTrigger > 0 && isAdmin);
   const [page, setPage] = useState(1);
+  const [exporting, setExporting] = useState(false);
   const pageSize = 20;
 
   const [data, setData] = useState<PaginatedAdmissionsResponse | null>(null);
@@ -85,6 +90,8 @@ export function HomeTab({
         search: debouncedSearch,
         status: statusFilter,
         todayOnly,
+        fromDate: todayOnly ? undefined : fromDate || undefined,
+        toDate: todayOnly ? undefined : toDate || undefined,
         includeArchived: includeArchived && isAdmin,
         page,
         pageSize,
@@ -97,7 +104,7 @@ export function HomeTab({
     } finally {
       setLoading(false);
     }
-  }, [api, debouncedSearch, statusFilter, todayOnly, includeArchived, isAdmin, page]);
+  }, [api, debouncedSearch, statusFilter, todayOnly, fromDate, toDate, includeArchived, isAdmin, page]);
 
   useEffect(() => {
     void loadData();
@@ -142,6 +149,44 @@ export function HomeTab({
       );
     } finally {
       setActionBusy(false);
+    }
+  }
+
+  async function handleExportCsv() {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const collected: AdmissionDto[] = [];
+      let currPage = 1;
+      const maxPages = 50; // up to 5,000 rows safely
+      while (currPage <= maxPages) {
+        const res = await api.listAdmissions({
+          search: debouncedSearch,
+          status: statusFilter,
+          todayOnly,
+          fromDate: todayOnly ? undefined : fromDate || undefined,
+          toDate: todayOnly ? undefined : toDate || undefined,
+          includeArchived: includeArchived && isAdmin,
+          page: currPage,
+          pageSize: 100,
+        });
+        collected.push(...res.items);
+        if (collected.length >= res.total || res.items.length === 0) break;
+        currPage += 1;
+      }
+      if (collected.length === 0) {
+        onNotify("لا توجد سجلات لتصديرها حسب الفلاتر الحالية.", true);
+        return;
+      }
+      exportAdmissionsCsv(collected);
+      onNotify(`تم تصدير ${collected.length} سجل إلى ملف Excel (CSV).`);
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : "تعذر تصدير السجلات.",
+        true,
+      );
+    } finally {
+      setExporting(false);
     }
   }
 
@@ -271,11 +316,39 @@ export function HomeTab({
               className={`chip ${todayOnly ? "active" : ""}`}
               onClick={() => {
                 setTodayOnly((v) => !v);
+                setFromDate("");
+                setToDate("");
                 setPage(1);
               }}
             >
               اليوم فقط
             </button>
+            <input
+              type="date"
+              className="input tabular"
+              style={{ inlineSize: "auto", paddingBlock: 4, fontSize: 12 }}
+              title="من تاريخ (UTC)"
+              aria-label="من تاريخ"
+              value={fromDate}
+              disabled={todayOnly}
+              onChange={(e) => {
+                setFromDate(e.target.value);
+                setPage(1);
+              }}
+            />
+            <input
+              type="date"
+              className="input tabular"
+              style={{ inlineSize: "auto", paddingBlock: 4, fontSize: 12 }}
+              title="إلى تاريخ (UTC)"
+              aria-label="إلى تاريخ"
+              value={toDate}
+              disabled={todayOnly}
+              onChange={(e) => {
+                setToDate(e.target.value);
+                setPage(1);
+              }}
+            />
             {isAdmin && (
               <button
                 type="button"
@@ -292,6 +365,16 @@ export function HomeTab({
           </div>
 
           <div style={{ display: "flex", gap: 8 }}>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => void handleExportCsv()}
+              disabled={exporting || loading}
+              title="تصدير النتائج الحالية إلى ملف Excel (CSV)"
+            >
+              <Download size={15} />
+              <span>{exporting ? "جاري التصدير..." : "تصدير Excel"}</span>
+            </button>
             <button
               type="button"
               className="btn"

@@ -109,6 +109,19 @@ impl AppError {
         }
     }
 
+    pub fn too_many_requests(retry_after_secs: u64) -> Self {
+        Self {
+            status: StatusCode::TOO_MANY_REQUESTS,
+            api_error: ApiError::with_details(
+                ErrorCode::RateLimited,
+                format!(
+                    "تم تجاوز عدد محاولات تسجيل الدخول المسموح بها. يرجى الانتظار {retry_after_secs} ثانية ثم المحاولة مرة أخرى."
+                ),
+                json!({ "retry_after_seconds": retry_after_secs }),
+            ),
+        }
+    }
+
     pub fn internal(context: &str, err: impl std::fmt::Display) -> Self {
         tracing::error!(error_context = context, error = %err, "Internal server error");
         Self {

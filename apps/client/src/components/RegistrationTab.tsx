@@ -1,11 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  AlertTriangle,
-  ClipboardList,
-  RotateCcw,
-  Save,
-  UserRound,
-} from "lucide-react";
+import { AlertTriangle } from "lucide-react";
 import type {
   AdmissionDto,
   DuplicateCheckResponse,
@@ -29,8 +23,9 @@ import {
   validatePhoneClient,
 } from "../utils/nationalId";
 import { ConfirmModal } from "./ConfirmModal";
-import { LinkedCodeNameField } from "./LinkedCodeNameField";
-import { SearchableCombobox, type ComboboxOption } from "./SearchableCombobox";
+import type { ComboboxOption } from "./SearchableCombobox";
+import { AdmissionDataCard } from "./registration/AdmissionDataCard";
+import { PatientDataCard } from "./registration/PatientDataCard";
 
 interface RegistrationTabProps {
   api: ReturnType<typeof import("../services/api").createApiClient>;
@@ -150,7 +145,6 @@ export function RegistrationTab({
     };
   }, []);
 
-  // Sync admission type label when masterData arrives after restoring draft.
   useEffect(() => {
     if (!isEditMode && admissionTypeId && !admissionTypeText) {
       const found = masterData.admission_types.find((t) => t.id === admissionTypeId);
@@ -158,7 +152,6 @@ export function RegistrationTab({
     }
   }, [isEditMode, admissionTypeId, admissionTypeText, masterData.admission_types]);
 
-  // Persist unsaved registration draft locally so crashes/power flickers never wipe data.
   useEffect(() => {
     if (isEditMode) return;
     const draft = {
@@ -298,18 +291,14 @@ export function RegistrationTab({
       }
       setNationalIdError(null);
       setNationalIdInfo(`المحافظة: ${parsed.data.governorateName}`);
-      // Auto-fill extracted demographics (user can still manually override afterwards).
       setDateOfBirth(parsed.data.dateOfBirth);
       setAgeYears(String(parsed.data.ageYears));
       setGender(parsed.data.gender);
 
-      // Server-side duplicate profile & open admission warning check.
       if (!isEditMode) {
         void api
           .checkNationalId(parsed.data.normalized)
-          .then((res) => {
-            setDuplicateCheck(res);
-          })
+          .then((res) => setDuplicateCheck(res))
           .catch((err) => {
             void logLocalWarning(
               err instanceof Error ? err.message : String(err),
@@ -325,9 +314,7 @@ export function RegistrationTab({
     setDateOfBirth(nextDob);
     if (!nextDob) return;
     const computed = calculateAgeFromDob(nextDob);
-    if (computed !== null) {
-      setAgeYears(String(computed));
-    }
+    if (computed !== null) setAgeYears(String(computed));
   };
 
   const handleAgeChange = (rawAge: string) => {
@@ -361,25 +348,17 @@ export function RegistrationTab({
     setSubmitError(null);
     const nextErrors: Record<string, string> = {};
 
-    if (!fullName.trim()) {
-      nextErrors.fullName = "اسم المريض مطلوب.";
-    }
+    if (!fullName.trim()) nextErrors.fullName = "اسم المريض مطلوب.";
     if (phone.trim()) {
       const phoneErr = validatePhoneClient(phone);
       if (phoneErr) nextErrors.phone = phoneErr;
     }
     if (nationalId.trim()) {
       const parsed = parseEgyptianNationalId(nationalId);
-      if (!parsed.ok) {
-        nextErrors.nationalId = parsed.error;
-      }
+      if (!parsed.ok) nextErrors.nationalId = parsed.error;
     }
-    if (!admissionTypeId) {
-      nextErrors.admissionTypeId = "يرجى اختيار نوع الحجز.";
-    }
-    if (!departmentId) {
-      nextErrors.departmentId = "يرجى اختيار القسم.";
-    }
+    if (!admissionTypeId) nextErrors.admissionTypeId = "يرجى اختيار نوع الحجز.";
+    if (!departmentId) nextErrors.departmentId = "يرجى اختيار القسم.";
 
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) {
@@ -407,17 +386,13 @@ export function RegistrationTab({
 
     setSubmitting(true);
     try {
-      let saved: AdmissionDto;
       if (isEditMode && editingAdmission) {
-        saved = await api.updateAdmission(editingAdmission.id, payload);
+        const saved = await api.updateAdmission(editingAdmission.id, payload);
         onNotify(`تم تحديث بيانات الحجز رقم ${saved.admission_number}.`);
         onSaved(saved);
       } else {
-        saved = await api.createAdmission(
-          {
-            ...payload,
-            allow_duplicate_open_admission: allowDuplicateConfirm,
-          },
+        const saved = await api.createAdmission(
+          { ...payload, allow_duplicate_open_admission: allowDuplicateConfirm },
           idempotencyKey,
         );
         clearRegistrationDraft();
@@ -444,6 +419,7 @@ export function RegistrationTab({
     }
   }, [
     submitting,
+    printPromptAdmission,
     fullName,
     phone,
     nationalId,
@@ -461,13 +437,11 @@ export function RegistrationTab({
     editingAdmission,
     allowDuplicateConfirm,
     idempotencyKey,
-    printPromptAdmission,
     api,
     onSaved,
     onNotify,
   ]);
 
-  // Listen to F1 (save) and F5 (reset) triggers dispatched from App shell.
   useEffect(() => {
     if (isActive && saveTrigger !== lastSaveTriggerRef.current) {
       lastSaveTriggerRef.current = saveTrigger;
@@ -495,12 +469,10 @@ export function RegistrationTab({
       })),
     [patientSuggestions],
   );
-
   const addressOptions: ComboboxOption[] = useMemo(
     () => masterData.addresses.map((a) => ({ id: a.id, label: a.name })),
     [masterData.addresses],
   );
-
   const admissionTypeOptions: ComboboxOption[] = useMemo(
     () => masterData.admission_types.map((t) => ({ id: t.id, label: t.name })),
     [masterData.admission_types],
@@ -575,335 +547,79 @@ export function RegistrationTab({
           </div>
         )}
 
-      {/* Patient Data Section */}
-      <section className="card">
-        <div className="card-header">
-          <h2 className="card-title">
-            <UserRound size={18} color="var(--color-primary)" />
-            <span>بيانات المريض</span>
-          </h2>
-          {existingPatientId && (
-            <span className="badge admitted">
-              ملف مريض مسجّل ({medicalNumber})
-            </span>
-          )}
-        </div>
+      <PatientDataCard
+        existingPatientId={existingPatientId}
+        medicalNumber={medicalNumber}
+        fullName={fullName}
+        phone={phone}
+        nationalId={nationalId}
+        gender={gender}
+        ageYears={ageYears}
+        dateOfBirth={dateOfBirth}
+        addressId={addressId}
+        addressText={addressText}
+        patientOptions={patientOptions}
+        addressOptions={addressOptions}
+        errors={errors}
+        nationalIdError={nationalIdError}
+        nationalIdInfo={nationalIdInfo}
+        isEditMode={isEditMode}
+        nameInputRef={nameInputRef}
+        onFullNameChange={(text) => {
+          setFullName(text);
+          if (existingPatientId && !isEditMode) {
+            setExistingPatientId(null);
+            setMedicalNumber("");
+          }
+        }}
+        onPatientRemoteSearch={handlePatientRemoteSearch}
+        onPatientSelect={(opt) => {
+          const found = patientSuggestions.find((p) => p.id === opt.id);
+          if (found) applyExistingPatient(found);
+        }}
+        onPhoneChange={setPhone}
+        onNationalIdChange={handleNationalIdChange}
+        onGenderChange={setGender}
+        onAgeChange={handleAgeChange}
+        onDobChange={handleDobChange}
+        onAddressInputChange={(text) => {
+          setAddressText(text);
+          setAddressId(null);
+        }}
+        onAddressSelect={(opt) => {
+          setAddressId(opt.id);
+          setAddressText(opt.label);
+        }}
+        onQuickAddAddress={handleQuickAddAddress}
+      />
 
-        <div className="form-grid">
-          <div className="col-3 field">
-            <label className="field-label" htmlFor="mrn">
-              الرقم الطبي
-            </label>
-            <input
-              id="mrn"
-              type="text"
-              className="input tabular"
-              readOnly
-              tabIndex={-1}
-              value={medicalNumber || "يُنشأ تلقائيًا عند الحفظ"}
-            />
-          </div>
+      <AdmissionDataCard
+        editingAdmission={editingAdmission}
+        masterData={masterData}
+        admissionTypeId={admissionTypeId}
+        admissionTypeText={admissionTypeText}
+        admissionTypeOptions={admissionTypeOptions}
+        departmentId={departmentId}
+        diagnosisId={diagnosisId}
+        notes={notes}
+        errors={errors}
+        draftSavedAt={draftSavedAt}
+        submitting={submitting}
+        onAdmissionTypeInputChange={(text) => {
+          setAdmissionTypeText(text);
+          setAdmissionTypeId("");
+        }}
+        onAdmissionTypeSelect={(opt) => {
+          setAdmissionTypeId(opt.id);
+          setAdmissionTypeText(opt.label);
+        }}
+        onDepartmentChange={setDepartmentId}
+        onDiagnosisChange={setDiagnosisId}
+        onNotesChange={setNotes}
+        onReset={handleReset}
+        onSubmit={() => void handleSubmit()}
+      />
 
-          <div className="col-5">
-            <SearchableCombobox
-              label="اسم المريض"
-              required
-              placeholder="ابحث بالاسم أو الهاتف أو الرقم القومي، أو اكتب اسمًا جديدًا"
-              value={fullName}
-              selectedId={existingPatientId}
-              options={patientOptions}
-              inputRef={nameInputRef}
-              autoFocus={!isEditMode}
-              onInputChange={(text) => {
-                setFullName(text);
-                if (existingPatientId && !isEditMode) {
-                  setExistingPatientId(null);
-                  setMedicalNumber("");
-                }
-              }}
-              onRemoteSearch={handlePatientRemoteSearch}
-              onSelect={(opt) => {
-                const found = patientSuggestions.find((p) => p.id === opt.id);
-                if (found) applyExistingPatient(found);
-              }}
-              error={errors.fullName}
-            />
-          </div>
-
-          <div className="col-4 field">
-            <label className="field-label" htmlFor="phone">
-              رقم الهاتف
-            </label>
-            <input
-              id="phone"
-              type="tel"
-              dir="ltr"
-              className={`input tabular ${errors.phone ? "invalid" : ""}`}
-              style={{ textAlign: "start" }}
-              placeholder="01012345678"
-              value={phone}
-              onChange={(e) => setPhone(normalizeDigits(e.target.value))}
-            />
-            {errors.phone && <span className="field-error">{errors.phone}</span>}
-          </div>
-
-          <div className="col-5 field">
-            <label className="field-label" htmlFor="national-id">
-              الرقم القومي (14 رقمًا — اختياري للمجهول/الأجنبي)
-            </label>
-            <input
-              id="national-id"
-              type="text"
-              dir="ltr"
-              inputMode="numeric"
-              maxLength={24}
-              className={`input tabular ${nationalIdError || errors.nationalId ? "invalid" : ""}`}
-              style={{ textAlign: "start", letterSpacing: "0.06em" }}
-              placeholder="29205140101234"
-              value={nationalId}
-              onChange={(e) => handleNationalIdChange(e.target.value)}
-            />
-            {nationalIdError || errors.nationalId ? (
-              <span className="field-error">
-                {nationalIdError ?? errors.nationalId}
-              </span>
-            ) : (
-              nationalIdInfo && (
-                <span className="field-success">{nationalIdInfo}</span>
-              )
-            )}
-          </div>
-
-          <div className="col-2 field">
-            <label className="field-label" htmlFor="gender">
-              الجنس
-            </label>
-            <select
-              id="gender"
-              className="select"
-              value={gender}
-              onChange={(e) => setGender(e.target.value as Gender | "")}
-            >
-              <option value="">غير محدد</option>
-              <option value="male">ذكر</option>
-              <option value="female">أنثى</option>
-            </select>
-          </div>
-
-          <div className="col-2 field">
-            <label className="field-label" htmlFor="age">
-              العمر (سنة)
-            </label>
-            <input
-              id="age"
-              type="number"
-              min={0}
-              max={150}
-              className="input tabular"
-              placeholder="—"
-              value={ageYears}
-              onChange={(e) => handleAgeChange(e.target.value)}
-            />
-          </div>
-
-          <div className="col-3 field">
-            <label className="field-label" htmlFor="dob">
-              تاريخ الميلاد
-            </label>
-            <input
-              id="dob"
-              type="date"
-              className="input tabular"
-              value={dateOfBirth}
-              onChange={(e) => handleDobChange(e.target.value)}
-            />
-          </div>
-
-          <div className="col-12">
-            <SearchableCombobox
-              label="العنوان"
-              placeholder="اختر عنوانًا أو اكتب عنوانًا جديدًا لإضافته سريعًا"
-              value={addressText}
-              selectedId={addressId}
-              options={addressOptions}
-              onInputChange={(text) => {
-                setAddressText(text);
-                setAddressId(null);
-              }}
-              onSelect={(opt) => {
-                setAddressId(opt.id);
-                setAddressText(opt.label);
-              }}
-              onQuickAdd={handleQuickAddAddress}
-              quickAddLabel="إضافة عنوان جديد"
-            />
-          </div>
-        </div>
-      </section>
-
-      {/* Admission Data Section */}
-      <section className="card">
-        <div className="card-header">
-          <h2 className="card-title">
-            <ClipboardList size={18} color="var(--color-primary)" />
-            <span>بيانات الحجز</span>
-          </h2>
-          {editingAdmission && (
-            <span
-              className={`badge ${editingAdmission.status === "admitted" ? "admitted" : "discharged"}`}
-            >
-              {editingAdmission.status === "admitted" ? "مقيم" : "خروج"}
-            </span>
-          )}
-        </div>
-
-        <div className="form-grid">
-          <div className="col-3 field">
-            <label className="field-label" htmlFor="adm-num">
-              رقم الدخول
-            </label>
-            <input
-              id="adm-num"
-              type="text"
-              className="input tabular"
-              readOnly
-              tabIndex={-1}
-              value={
-                editingAdmission?.admission_number ?? "يُنشأ تلقائيًا عند الحفظ"
-              }
-            />
-          </div>
-
-          <div className="col-3 field">
-            <label className="field-label" htmlFor="admitted-at">
-              تاريخ ووقت الدخول
-            </label>
-            <input
-              id="admitted-at"
-              type="text"
-              className="input tabular"
-              readOnly
-              tabIndex={-1}
-              value={
-                editingAdmission
-                  ? formatLocalDateTime(editingAdmission.admitted_at)
-                  : "يُسجّل تلقائيًا وقت الحفظ"
-              }
-            />
-          </div>
-
-          <div className="col-6">
-            <SearchableCombobox
-              label="نوع الحجز"
-              required
-              placeholder="مثال: طوارئ، داخلي، عناية مركزة..."
-              value={admissionTypeText}
-              selectedId={admissionTypeId || null}
-              options={admissionTypeOptions}
-              onInputChange={(text) => {
-                setAdmissionTypeText(text);
-                setAdmissionTypeId("");
-              }}
-              onSelect={(opt) => {
-                setAdmissionTypeId(opt.id);
-                setAdmissionTypeText(opt.label);
-              }}
-              error={errors.admissionTypeId}
-            />
-          </div>
-
-          <div className="col-6">
-            <LinkedCodeNameField
-              label="القسم (كود + اسم)"
-              required
-              items={masterData.departments}
-              selectedId={departmentId}
-              onChange={setDepartmentId}
-              codePlaceholder="ER"
-              namePlaceholder="ابحث عن القسم بالكود أو الاسم..."
-              error={errors.departmentId}
-            />
-          </div>
-
-          <div className="col-6">
-            <LinkedCodeNameField
-              label="التشخيص (كود + اسم)"
-              items={masterData.diagnoses}
-              selectedId={diagnosisId}
-              onChange={setDiagnosisId}
-              codePlaceholder="J18"
-              namePlaceholder="ابحث عن التشخيص بالكود أو الاسم..."
-            />
-          </div>
-
-          {editingAdmission?.discharged_at && (
-            <div className="col-4 field">
-              <label className="field-label">تاريخ ووقت الخروج</label>
-              <input
-                type="text"
-                className="input tabular"
-                readOnly
-                value={formatLocalDateTime(editingAdmission.discharged_at)}
-              />
-            </div>
-          )}
-
-          <div className={editingAdmission?.discharged_at ? "col-8 field" : "col-12 field"}>
-            <label className="field-label" htmlFor="notes">
-              ملاحظات (اختياري)
-            </label>
-            <textarea
-              id="notes"
-              className="textarea"
-              rows={2}
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="أي ملاحظات سريرية أو إدارية مختصرة..."
-            />
-          </div>
-        </div>
-
-        <div className="form-footer">
-          <div className="draft-badge">
-            {!isEditMode && draftSavedAt ? (
-              <span>تم حفظ المسودة محليًا تلقائيًا</span>
-            ) : (
-              <span>اضغط <kbd className="kbd">F1</kbd> للحفظ السريع</span>
-            )}
-          </div>
-
-          <div style={{ display: "flex", gap: 10 }}>
-            {!isEditMode && (
-              <button
-                type="button"
-                className="btn"
-                onClick={handleReset}
-                disabled={submitting}
-              >
-                <RotateCcw size={15} />
-                <span>مسح النموذج (F5)</span>
-              </button>
-            )}
-            <button
-              type="button"
-              className="btn btn-primary btn-lg"
-              onClick={() => void handleSubmit()}
-              disabled={submitting}
-            >
-              <Save size={17} />
-              <span>
-                {submitting
-                  ? "جاري الحفظ..."
-                  : isEditMode
-                    ? "حفظ التعديلات (F1)"
-                    : "حفظ (F1)"}
-              </span>
-            </button>
-          </div>
-        </div>
-      </section>
-
-      {/* Print confirmation popup after successful save */}
       <ConfirmModal
         open={Boolean(printPromptAdmission)}
         title="هل تريد الطباعة؟"

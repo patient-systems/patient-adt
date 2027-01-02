@@ -16,6 +16,7 @@ export type ErrorCode =
   | "UPGRADE_REQUIRED"
   | "BACKUP_UNAVAILABLE"
   | "BACKUP_FAILED"
+  | "RATE_LIMITED"
   | "DATABASE_ERROR"
   | "INTERNAL_ERROR";
 

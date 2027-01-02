@@ -12,6 +12,7 @@ use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::error::{AppError, AppResult};
+use crate::rate_limit::LoginRateLimiter;
 use crate::repositories::auth_repo;
 use crate::seed_data;
 use crate::state::AppState;
@@ -145,6 +146,8 @@ pub fn generate_session_token() -> Result<String, AppError> {
 
 pub async fn login(
     pool: &PgPool,
+    rate_limiter: &LoginRateLimiter,
+    client_ip: &str,
     req: LoginRequest,
     session_ttl_hours: i64,
 ) -> AppResult<LoginResponse> {
@@ -155,9 +158,16 @@ pub async fn login(
         ));
     }
 
-    let user = auth_repo::find_user_by_username(pool, &username)
-        .await?
-        .ok_or_else(AppError::invalid_credentials)?;
+    let limiter_key = format!("{username}|{client_ip}");
+    if let Err(retry_after) = rate_limiter.check_allowed(&limiter_key) {
+        tracing::warn!(username = %username, client_ip = %client_ip, retry_after, "Login rate-limited");
+        return Err(AppError::too_many_requests(retry_after));
+    }
+
+    let Some(user) = auth_repo::find_user_by_username(pool, &username).await? else {
+        rate_limiter.record_failure(&limiter_key);
+        return Err(AppError::invalid_credentials());
+    };
 
     if !user.is_active {
         return Err(AppError::forbidden(
@@ -173,8 +183,11 @@ pub async fn login(
             .map_err(|e| AppError::internal("verify_password_join", e))?;
 
     if !matches {
+        rate_limiter.record_failure(&limiter_key);
         return Err(AppError::invalid_credentials());
     }
+
+    rate_limiter.clear_key(&limiter_key);
 
     let raw_token = generate_session_token()?;
     let token_hash = hash_session_token(&raw_token);
