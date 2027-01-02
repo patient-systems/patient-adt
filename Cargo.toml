@@ -34,7 +34,7 @@ url = "2.5.9"
 
 # Security & Hashing
 argon2 = "0.6.0"
-sha2 = "0.10.9"
+sha2 = "0.11.3"
 hex = "0.4.3"
 getrandom = "0.4.4"
 
@@ -45,8 +45,9 @@ tracing = "0.1.45"
 tracing-subscriber = { version = "0.3.24", features = ["env-filter", "json", "fmt"] }
 tracing-appender = "0.2.6"
 
-# HTTP Client (client shell health probes)
-reqwest = { version = "0.13.6", default-features = false, features = ["json", "rustls"] }
+# HTTP Client (client shell health probes; shares ring crypto provider with tauri-plugin-updater)
+reqwest = { version = "0.13.6", default-features = false, features = ["json", "rustls-no-provider"] }
+rustls = { version = "0.23.49", default-features = false, features = ["ring"] }
 
 # Windows Service (compiled only on Windows targets)
 windows-service = "0.8.1"

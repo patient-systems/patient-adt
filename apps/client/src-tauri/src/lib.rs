@@ -13,8 +13,11 @@ fn get_app_version() -> String {
 }
 
 pub fn run() {
+    // Share the ring crypto provider already required by tauri-plugin-updater (avoids compiling aws-lc-sys/cmake too).
+    #[allow(deprecated)]
+    let _ = rustls::crypto::ring::default_provider().install_default();
+
     tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_process::init())
         .setup(|app| {
             let guard = client_logging::init_client_logging(app.handle());
