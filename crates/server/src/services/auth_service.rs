@@ -238,20 +238,21 @@ pub async fn change_own_password(
         .map_err(|e| AppError::internal("change_password_hash_join", e))?
         .map_err(|e| AppError::internal("change_password_hash", e))?;
 
-    auth_repo::update_password(pool, user_id, &new_hash, false).await?;
+    let mut tx = pool.begin().await?;
+    auth_repo::update_password_tx(&mut tx, user_id, &new_hash, false).await?;
 
-    // Revoke other sessions while letting the current session stay signed in?
-    // Simpler and safer: revoke all sessions and re-create a session row with current token hash.
+    // Atomically revoke all prior sessions and preserve only the caller's active session.
     let token_hash = hash_session_token(current_token);
-    auth_repo::revoke_user_sessions(pool, user_id).await?;
-    auth_repo::create_session(
-        pool,
+    auth_repo::revoke_user_sessions_tx(&mut tx, user_id).await?;
+    auth_repo::create_session_tx(
+        &mut tx,
         Uuid::new_v4(),
         user_id,
         &token_hash,
         OffsetDateTime::now_utc() + Duration::hours(session_ttl_hours),
     )
     .await?;
+    tx.commit().await?;
 
     let updated = auth_repo::find_user_by_id(pool, user_id)
         .await?

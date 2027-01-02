@@ -9,30 +9,32 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-$Existing = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
-if ($Existing) {
-    if ($Existing.Status -ne "Stopped") {
-        Stop-Service -Name $ServiceName -Force
-        Start-Sleep -Seconds 2
+function Wait-And-DeleteService([string]$Name, [int]$TimeoutSeconds = 20) {
+    $svc = Get-Service -Name $Name -ErrorAction SilentlyContinue
+    if (-not $svc) {
+        Write-Output "Service '$Name' is not installed."
+        return
     }
-    sc.exe delete $ServiceName | Out-Null
-    Write-Host "Removed service '$ServiceName'."
-} else {
-    Write-Host "Service '$ServiceName' is not installed."
+    if ($svc.Status -ne "Stopped") {
+        Stop-Service -Name $Name -Force -ErrorAction SilentlyContinue
+        $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+        while ((Get-Date) -lt $deadline) {
+            $svc.Refresh()
+            if ($svc.Status -eq "Stopped") { break }
+            Start-Sleep -Milliseconds 400
+        }
+    }
+    & sc.exe delete $Name | Out-Null
+    Write-Output "Removed service '$Name'."
 }
 
+Wait-And-DeleteService -Name $ServiceName -TimeoutSeconds 20
+
 if ($RemoveDatabaseService) {
-    $DbSvc = Get-Service -Name $DbServiceName -ErrorAction SilentlyContinue
-    if ($DbSvc) {
-        if ($DbSvc.Status -ne "Stopped") {
-            Stop-Service -Name $DbServiceName -Force
-            Start-Sleep -Seconds 2
-        }
-        sc.exe delete $DbServiceName | Out-Null
-        Write-Host "Removed service '$DbServiceName' (database files in ProgramData\patient-adt preserved)."
-    }
+    Wait-And-DeleteService -Name $DbServiceName -TimeoutSeconds 20
+    Write-Output "Database files in ProgramData\patient-adt preserved."
 }
 
 Remove-NetFirewallRule -DisplayName "patient-adt-http-$HttpPort" -ErrorAction SilentlyContinue
 Remove-NetFirewallRule -DisplayName "patient-adt-discovery-$DiscoveryPort" -ErrorAction SilentlyContinue
-Write-Host "Removed firewall rules (if present)."
+Write-Output "Removed firewall rules (if present)."

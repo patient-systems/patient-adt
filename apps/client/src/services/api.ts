@@ -73,10 +73,22 @@ export function createApiClient(hooks: ApiClientHooks) {
     }
 
     let response: Response;
+    const controller = new AbortController();
+    const callerSignal = options.signal;
+    const onCallerAbort = () => controller.abort();
+    if (callerSignal) {
+      if (callerSignal.aborted) {
+        controller.abort();
+      } else {
+        callerSignal.addEventListener("abort", onCallerAbort, { once: true });
+      }
+    }
+    const timer = window.setTimeout(() => controller.abort(), 15000);
     try {
       response = await fetch(`${baseUrl}${path}`, {
         ...options,
         headers,
+        signal: controller.signal,
       });
     } catch {
       hooks.onNetworkError();
@@ -85,6 +97,11 @@ export function createApiClient(hooks: ApiClientHooks) {
         message:
           "تعذر الاتصال بالخادم المركزي. تم الاحتفاظ ببياناتك غير المحفوظة محليًا؛ يرجى إعادة المحاولة.",
       });
+    } finally {
+      window.clearTimeout(timer);
+      if (callerSignal) {
+        callerSignal.removeEventListener("abort", onCallerAbort);
+      }
     }
 
     const updateAvailable = response.headers.get("x-update-available") === "true";

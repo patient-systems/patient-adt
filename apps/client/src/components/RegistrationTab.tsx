@@ -144,6 +144,12 @@ export function RegistrationTab({
   const lastSaveTriggerRef = useRef(saveTrigger);
   const lastResetTriggerRef = useRef(resetTrigger);
 
+  useEffect(() => {
+    return () => {
+      if (searchTimerRef.current) window.clearTimeout(searchTimerRef.current);
+    };
+  }, []);
+
   // Sync admission type label when masterData arrives after restoring draft.
   useEffect(() => {
     if (!isEditMode && admissionTypeId && !admissionTypeText) {
@@ -255,13 +261,18 @@ export function RegistrationTab({
     setGender(p.gender ?? "");
     setDateOfBirth(p.date_of_birth ?? "");
     setAgeYears(p.age_years != null ? String(p.age_years) : "");
+    setNationalIdError(null);
+    setNationalIdInfo(null);
+    setDuplicateCheck(null);
+    setAllowDuplicateConfirm(false);
+    setSubmitError(null);
     setErrors({});
     setPatientSuggestions([]);
   }, []);
 
   const handleNationalIdChange = useCallback(
     (raw: string) => {
-      const normalized = normalizeDigits(raw);
+      const normalized = normalizeDigits(raw).slice(0, 14);
       setNationalId(normalized);
       setDuplicateCheck(null);
       setAllowDuplicateConfirm(false);
@@ -340,7 +351,7 @@ export function RegistrationTab({
   };
 
   const handleSubmit = useCallback(async () => {
-    if (submitting) return;
+    if (submitting || printPromptAdmission) return;
     setSubmitError(null);
     const nextErrors: Record<string, string> = {};
 
@@ -444,6 +455,7 @@ export function RegistrationTab({
     editingAdmission,
     allowDuplicateConfirm,
     idempotencyKey,
+    printPromptAdmission,
     api,
     onSaved,
     onNotify,
@@ -638,7 +650,7 @@ export function RegistrationTab({
               type="text"
               dir="ltr"
               inputMode="numeric"
-              maxLength={14}
+              maxLength={24}
               className={`input tabular ${nationalIdError || errors.nationalId ? "invalid" : ""}`}
               style={{ textAlign: "start", letterSpacing: "0.06em" }}
               placeholder="29205140101234"
@@ -734,7 +746,7 @@ export function RegistrationTab({
             <span
               className={`badge ${editingAdmission.status === "admitted" ? "admitted" : "discharged"}`}
             >
-              {editingAdmission.status === "admitted" ? "مقيم / داخل" : "خروج"}
+              {editingAdmission.status === "admitted" ? "مقيم" : "خروج"}
             </span>
           )}
         </div>

@@ -30,6 +30,16 @@ pub fn resolve_pg_dump(configured: Option<&Path>) -> Option<PathBuf> {
         "pg_dump"
     };
 
+    // Prefer the bundled private portable PostgreSQL shipped alongside the server executable.
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(exe_dir) = exe.parent()
+    {
+        let bundled = exe_dir.join("pgsql").join("bin").join(bin_name);
+        if bundled.is_file() {
+            return Some(bundled);
+        }
+    }
+
     if let Some(path_var) = std::env::var_os("PATH") {
         for dir in std::env::split_paths(&path_var) {
             let candidate = dir.join(bin_name);
@@ -117,7 +127,11 @@ async fn execute_pg_dump(
     output_file: &Path,
 ) -> Result<i64, String> {
     let parsed = Url::parse(database_url).map_err(|e| format!("Invalid DATABASE_URL: {e}"))?;
-    let host = parsed.host_str().unwrap_or("127.0.0.1");
+    let host = parsed
+        .host_str()
+        .unwrap_or("127.0.0.1")
+        .trim_start_matches('[')
+        .trim_end_matches(']');
     let port = parsed.port().unwrap_or(5432).to_string();
     let user = parsed.username();
     let db_name = parsed.path().trim_start_matches('/');

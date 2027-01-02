@@ -168,6 +168,69 @@ jobs:
           }
           Write-Host "Built offline server installer: $setupExe ($((Get-Item $setupExe).Length) bytes)"
 
+      - name: Smoke-test silent Windows server installer (real initdb, services, health, uninstall)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $setupExe = (Resolve-Path "target\installer\patient-adt-server-setup.exe").Path
+          $innoLog = Join-Path $env:RUNNER_TEMP "inno-setup.log"
+          $dataDir = Join-Path $env:ProgramData "patient-adt"
+          $setupLog = Join-Path $dataDir "logs\setup.log"
+          $okFlag = Join-Path $dataDir "logs\setup-ok.flag"
+          $uninstaller = "C:\Program Files\patient-adt-server\unins000.exe"
+
+          try {
+            Write-Host "Running silent install smoke test: $setupExe"
+            $proc = Start-Process -FilePath $setupExe -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=`"$innoLog`"" -Wait -PassThru
+            Write-Host "Installer exit code: $($proc.ExitCode)"
+            if ($proc.ExitCode -ne 0) {
+              throw "patient-adt-server-setup.exe exited with code $($proc.ExitCode)"
+            }
+            if (-not (Test-Path $okFlag)) {
+              throw "Expected success marker missing: $okFlag"
+            }
+
+            foreach ($svcName in @("patient-adt-postgres", "patient-adt-server")) {
+              $svc = Get-Service -Name $svcName -ErrorAction Stop
+              Write-Host "Service '$svcName' status: $($svc.Status)"
+              if ($svc.Status -ne "Running") {
+                throw "Service '$svcName' is not Running (actual: $($svc.Status))"
+              }
+            }
+
+            $binPath = (Get-CimInstance Win32_Service -Filter "Name='patient-adt-server'").PathName
+            Write-Host "patient-adt-server PathName: $binPath"
+            if ($binPath -notmatch '^".+patient-adt-server\.exe"\s+--service$') {
+              throw "Unexpected quoted service binary path: $binPath"
+            }
+
+            $health = Invoke-RestMethod -Uri "http://127.0.0.1:8080/api/v1/health" -TimeoutSec 5
+            Write-Host "Health response: $($health | ConvertTo-Json -Compress)"
+            if ($health.db_connected -ne $true -or $health.setup_required -ne $true -or $health.service -ne "patient-adt") {
+              throw "Health check failed contract validation."
+            }
+            Write-Host "Silent Windows server installer smoke test PASSED."
+          } catch {
+            Write-Host "=== setup.log ==="
+            if (Test-Path $setupLog) { Get-Content $setupLog } else { Write-Host "(setup.log missing)" }
+            Write-Host "=== inno-setup.log (tail) ==="
+            if (Test-Path $innoLog) { Get-Content $innoLog -Tail 80 } else { Write-Host "(inno-setup.log missing)" }
+            throw
+          } finally {
+            if (Test-Path $uninstaller) {
+              Write-Host "Running silent uninstaller cleanup..."
+              Start-Process -FilePath $uninstaller -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait | Out-Null
+              for ($i = 0; $i -lt 40; $i++) {
+                $rem = @(Get-Service -Name "patient-adt-server", "patient-adt-postgres" -ErrorAction SilentlyContinue)
+                if ($rem.Count -eq 0) { break }
+                Start-Sleep -Milliseconds 500
+              }
+            }
+            if (Test-Path $dataDir) {
+              Remove-Item -Path $dataDir -Recurse -Force -ErrorAction SilentlyContinue
+            }
+          }
+
       - name: Build and sign Tauri v2 client updater bundles (includes offline WebView2)
         uses: tauri-apps/tauri-action@v1
         env:

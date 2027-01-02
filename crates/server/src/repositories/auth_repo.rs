@@ -1,5 +1,5 @@
 use patient_adt_shared::{UserRole, UserSummary};
-use sqlx::{FromRow, PgPool};
+use sqlx::{FromRow, PgPool, Postgres, Transaction};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -129,8 +129,8 @@ pub async fn update_user(
     Ok(row)
 }
 
-pub async fn update_password(
-    pool: &PgPool,
+pub async fn update_password_tx(
+    tx: &mut Transaction<'_, Postgres>,
     user_id: Uuid,
     new_password_hash: &str,
     must_change_password: bool,
@@ -145,7 +145,7 @@ pub async fn update_password(
     .bind(user_id)
     .bind(new_password_hash)
     .bind(must_change_password)
-    .execute(pool)
+    .execute(&mut **tx)
     .await?;
     Ok(())
 }
@@ -168,6 +168,28 @@ pub async fn create_session(
     .bind(token_hash)
     .bind(expires_at)
     .execute(pool)
+    .await?;
+    Ok(())
+}
+
+pub async fn create_session_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    session_id: Uuid,
+    user_id: Uuid,
+    token_hash: &str,
+    expires_at: OffsetDateTime,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        r#"
+        INSERT INTO user_sessions (id, user_id, token_hash, expires_at)
+        VALUES ($1, $2, $3, $4)
+        "#,
+    )
+    .bind(session_id)
+    .bind(user_id)
+    .bind(token_hash)
+    .bind(expires_at)
+    .execute(&mut **tx)
     .await?;
     Ok(())
 }
@@ -215,6 +237,17 @@ pub async fn revoke_user_sessions(pool: &PgPool, user_id: Uuid) -> Result<(), sq
     sqlx::query("DELETE FROM user_sessions WHERE user_id = $1")
         .bind(user_id)
         .execute(pool)
+        .await?;
+    Ok(())
+}
+
+pub async fn revoke_user_sessions_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    user_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM user_sessions WHERE user_id = $1")
+        .bind(user_id)
+        .execute(&mut **tx)
         .await?;
     Ok(())
 }

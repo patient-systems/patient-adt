@@ -81,7 +81,10 @@ export function calculateAgeFromDob(dobIso: string): number | null {
   const year = Number(match[1]);
   const month = Number(match[2]);
   const day = Number(match[3]);
-  const dob = new Date(year, month - 1, day);
+  if (year < 1900) return null;
+  const dob = new Date(0);
+  dob.setFullYear(year, month - 1, day);
+  dob.setHours(0, 0, 0, 0);
   if (
     dob.getFullYear() !== year ||
     dob.getMonth() !== month - 1 ||

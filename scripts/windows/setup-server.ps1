@@ -21,6 +21,8 @@ param(
     [string]$ServiceName = "patient-adt-server"
 )
 
+$InstallDir = $InstallDir.TrimEnd('\')
+$DataDir = $DataDir.TrimEnd('\')
 $ErrorActionPreference = "Stop"
 
 foreach ($dirName in @("logs", "backups", "updates")) {
@@ -31,16 +33,125 @@ foreach ($dirName in @("logs", "backups", "updates")) {
 }
 
 $LogFile = Join-Path $DataDir "logs\setup.log"
+$OkFlagFile = Join-Path $DataDir "logs\setup-ok.flag"
+
+# Always clear any prior success marker at the start so upgrades never report stale success.
+Remove-Item -Path $OkFlagFile -Force -ErrorAction SilentlyContinue
+
 function Write-SetupLog([string]$Message) {
     $ts = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
     $line = "[$ts] $Message"
     Add-Content -Path $LogFile -Value $line -Encoding utf8
 }
 
+function Invoke-NativeLogged {
+    param(
+        [Parameter(Mandatory = $true)][string]$FilePath,
+        [string[]]$Arguments = @(),
+        [int[]]$AllowedExitCodes = @(0),
+        [string]$Label = ""
+    )
+    $prevPref = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $output = & $FilePath @Arguments 2>&1
+        $code = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prevPref
+    }
+
+    if ($null -ne $output) {
+        foreach ($entry in @($output)) {
+            $text = $entry.ToString()
+            if ($text.Length -gt 0) {
+                Add-Content -Path $LogFile -Value $text -Encoding utf8
+            }
+        }
+    }
+
+    if ($code -notin $AllowedExitCodes) {
+        $desc = if ($Label) { $Label } else { [System.IO.Path]::GetFileName($FilePath) }
+        throw "$desc failed with exit code $code."
+    }
+    return $code
+}
+
+function Invoke-Psql {
+    param(
+        [Parameter(Mandatory = $true)][string]$PsqlExe,
+        [Parameter(Mandatory = $true)][string[]]$Arguments,
+        [Parameter(Mandatory = $true)][string]$Password,
+        [switch]$QuietFailure
+    )
+    $prevPgPw = $env:PGPASSWORD
+    $prevPref = $ErrorActionPreference
+    $env:PGPASSWORD = $Password
+    $ErrorActionPreference = "Continue"
+    $stdoutLines = New-Object System.Collections.Generic.List[string]
+    $stderrLines = New-Object System.Collections.Generic.List[string]
+    try {
+        $raw = & $PsqlExe @Arguments 2>&1
+        $code = $LASTEXITCODE
+        if ($null -ne $raw) {
+            foreach ($entry in @($raw)) {
+                if ($entry -is [System.Management.Automation.ErrorRecord]) {
+                    $stderrLines.Add($entry.ToString())
+                } else {
+                    $stdoutLines.Add($entry.ToString())
+                }
+            }
+        }
+    } finally {
+        $ErrorActionPreference = $prevPref
+        if ($null -eq $prevPgPw) {
+            Remove-Item Env:\PGPASSWORD -ErrorAction SilentlyContinue
+        } else {
+            $env:PGPASSWORD = $prevPgPw
+        }
+    }
+
+    if ($code -ne 0 -and -not $QuietFailure) {
+        foreach ($err in $stderrLines) {
+            if ($err.Length -gt 0) {
+                Write-SetupLog "psql stderr: $err"
+            }
+        }
+    }
+
+    return [PSCustomObject]@{
+        ExitCode = $code
+        StdOut   = ($stdoutLines -join "`n").Trim()
+        StdErr   = ($stderrLines -join "`n").Trim()
+    }
+}
+
+function Wait-ServiceStopped([string]$Name, [int]$TimeoutSeconds = 20) {
+    $svc = Get-Service -Name $Name -ErrorAction SilentlyContinue
+    if (-not $svc) { return }
+    if ($svc.Status -eq "Stopped") { return }
+
+    Write-SetupLog "Stopping service '$Name'..."
+    Stop-Service -Name $Name -Force -ErrorAction SilentlyContinue
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    while ((Get-Date) -lt $deadline) {
+        $svc.Refresh()
+        if ($svc.Status -eq "Stopped") {
+            return
+        }
+        Start-Sleep -Milliseconds 400
+    }
+    Write-SetupLog "WARNING: service '$Name' did not reach Stopped within ${TimeoutSeconds}s (state=$($svc.Status))."
+}
+
 function New-RandomSecret([int]$Length = 28) {
     $chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
     $bytes = New-Object byte[] $Length
-    [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try {
+        $rng.GetBytes($bytes)
+    } finally {
+        $rng.Dispose()
+    }
     $sb = New-Object System.Text.StringBuilder $Length
     foreach ($b in $bytes) {
         [void]$sb.Append($chars[$b % $chars.Length])
@@ -48,10 +159,17 @@ function New-RandomSecret([int]$Length = 28) {
     return $sb.ToString()
 }
 
+# Well-known SIDs work identically on Arabic, English, and all localized Windows editions.
+$SystemSid = "S-1-5-18"       # NT AUTHORITY\SYSTEM
+$AdminSid = "S-1-5-32-544"    # BUILTIN\Administrators
+$NetSvcSid = "S-1-5-20"       # NT AUTHORITY\NETWORK SERVICE
+$CurrentUserSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+
 function Protect-SecretFile([string]$Path) {
-    # Use well-known SIDs so ACLs work identically on Arabic, English, and all localized Windows editions.
-    # S-1-5-18 = SYSTEM, S-1-5-32-544 = BUILTIN\Administrators
-    icacls.exe "$Path" /inheritance:r /grant:r "*S-1-5-18:(F)" "*S-1-5-32-544:(F)" | Out-Null
+    [void](Invoke-NativeLogged -FilePath "icacls.exe" -Arguments @(
+        $Path, "/inheritance:r", "/grant:r",
+        "*${SystemSid}:(F)", "*${AdminSid}:(F)"
+    ) -Label "icacls protect secret")
 }
 
 function Get-OrCreateSecret([string]$Path, [int]$Length = 28) {
@@ -67,25 +185,23 @@ function Get-OrCreateSecret([string]$Path, [int]$Length = 28) {
     return $secret
 }
 
-function Wait-PgReady([string]$PsqlExe, [int]$Port, [string]$User, [string]$Password, [int]$TimeoutSeconds = 35) {
-    $env:PGPASSWORD = $Password
-    try {
-        for ($i = 0; $i -lt $TimeoutSeconds; $i++) {
-            & $PsqlExe -h 127.0.0.1 -p $Port -U $User -d postgres -tAc "SELECT 1;" *> $null
-            if ($LASTEXITCODE -eq 0) {
-                return $true
-            }
-            Start-Sleep -Seconds 1
+function Wait-PgReady([string]$PsqlExe, [int]$Port, [string]$User, [string]$Password, [int]$TimeoutSeconds = 40) {
+    for ($i = 0; $i -lt $TimeoutSeconds; $i++) {
+        $res = Invoke-Psql -PsqlExe $PsqlExe -Arguments @(
+            "-h", "127.0.0.1", "-p", "$Port", "-U", $User, "-d", "postgres", "-tAc", "SELECT 1;"
+        ) -Password $Password -QuietFailure
+        if ($res.ExitCode -eq 0) {
+            return $true
         }
-        return $false
-    } finally {
-        Remove-Item Env:\PGPASSWORD -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 1
     }
+    return $false
 }
 
+$PgDataDir = Join-Path $DataDir "pgdata"
 try {
     Write-SetupLog "=== Starting patient-adt-server automated setup ==="
-    Write-SetupLog "InstallDir=$InstallDir | DataDir=$DataDir | PgPort=$PgPort | HttpPort=$HttpPort"
+    Write-SetupLog "InstallDir=$InstallDir | DataDir=$DataDir | PgPort=$PgPort | HttpPort=$HttpPort | UserSid=$CurrentUserSid"
 
     foreach ($ident in @($DbName, $DbUser)) {
         if ($ident -notmatch '^[a-zA-Z_][a-zA-Z0-9_]*$') {
@@ -97,13 +213,16 @@ try {
     $ServiceScript = Join-Path $InstallDir "install-server-service.ps1"
     $PgDir = Join-Path $InstallDir "pgsql"
     $PgBinDir = Join-Path $PgDir "bin"
-    $PgDataDir = Join-Path $DataDir "pgdata"
     $EnvFile = Join-Path $DataDir ".env"
     $SuperSecretFile = Join-Path $DataDir ".pgpass-super"
     $AppSecretFile = Join-Path $DataDir ".pgpass-app"
 
     if (-not (Test-Path $ServerExe)) { throw "Missing $ServerExe" }
     if (-not (Test-Path $ServiceScript)) { throw "Missing $ServiceScript" }
+
+    # Ensure existing services are stopped cleanly before adjusting ACLs or refreshing binaries.
+    Wait-ServiceStopped -Name $ServiceName -TimeoutSeconds 20
+    Wait-ServiceStopped -Name $DbServiceName -TimeoutSeconds 20
 
     # 1. Install VC++ 2015-2022 Redistributable x64 silently only if runtime DLL is missing.
     $VcDll = Join-Path $env:SystemRoot "System32\vcruntime140_1.dll"
@@ -131,6 +250,22 @@ try {
         }
     }
 
+    # Allow folder-only traverse (no inheritance to secret files) for NETWORK SERVICE
+    # and the current user (required when initdb.exe drops BUILTIN\Administrators via CreateRestrictedToken).
+    $traverseArgs = @($DataDir, "/grant", "*${NetSvcSid}:(X)")
+    if ($CurrentUserSid -notin @($SystemSid, $NetSvcSid)) {
+        $traverseArgs += "*${CurrentUserSid}:(RX)"
+    }
+    [void](Invoke-NativeLogged -FilePath "icacls.exe" -Arguments $traverseArgs -Label "icacls DataDir traverse")
+
+    # Ensure portable PostgreSQL binaries/lib/share are readable by NETWORK SERVICE and restricted initdb token.
+    $pgBinAclArgs = @($PgDir, "/grant", "*${NetSvcSid}:(OI)(CI)RX")
+    if ($CurrentUserSid -notin @($SystemSid, $NetSvcSid)) {
+        $pgBinAclArgs += "*${CurrentUserSid}:(OI)(CI)RX"
+    }
+    $pgBinAclArgs += @("/T", "/Q")
+    [void](Invoke-NativeLogged -FilePath "icacls.exe" -Arguments $pgBinAclArgs -Label "icacls pgsql RX")
+
     # Persist cluster secrets BEFORE initdb so re-runs never lose or ask for passwords.
     $PgSuperPlain = Get-OrCreateSecret -Path $SuperSecretFile -Length 28
     $DbPassword = Get-OrCreateSecret -Path $AppSecretFile -Length 28
@@ -138,21 +273,68 @@ try {
     # 3. Initialize private PostgreSQL cluster if not already initialized.
     $PgVersionFile = Join-Path $PgDataDir "PG_VERSION"
     if (-not (Test-Path $PgVersionFile)) {
-        Write-SetupLog "Initializing private PostgreSQL cluster at $PgDataDir..."
-        if (-not (Test-Path $PgDataDir)) {
-            New-Item -ItemType Directory -Path $PgDataDir -Force | Out-Null
+        # Remove partial/corrupted cluster directory from any prior failed attempt so initdb starts clean.
+        if (Test-Path $PgDataDir) {
+            Write-SetupLog "Removing incomplete pgdata directory (missing PG_VERSION) before fresh initdb..."
+            Remove-Item -Path $PgDataDir -Recurse -Force
+        }
+        New-Item -ItemType Directory -Path $PgDataDir -Force | Out-Null
+
+        # CRITICAL: Grant CurrentUserSid explicitly on pgdata (NOT just Administrators/SYSTEM),
+        # because PostgreSQL's initdb.exe calls CreateRestrictedToken() and strips BUILTIN\Administrators
+        # when launched elevated (including WDAGUtilityAccount in Windows Sandbox and CI admin runners).
+        $pgDataGrant = @(
+            $PgDataDir, "/inheritance:r", "/grant:r",
+            "*${SystemSid}:(OI)(CI)F",
+            "*${AdminSid}:(OI)(CI)F",
+            "*${NetSvcSid}:(OI)(CI)F"
+        )
+        if ($CurrentUserSid -notin @($SystemSid, $NetSvcSid)) {
+            $pgDataGrant += "*${CurrentUserSid}:(OI)(CI)F"
+        }
+        [void](Invoke-NativeLogged -FilePath "icacls.exe" -Arguments $pgDataGrant -Label "icacls pgdata pre-initdb")
+
+        $PwDir = Join-Path ([System.IO.Path]::GetTempPath()) ("patient-adt-init-" + [guid]::NewGuid().ToString("N"))
+        New-Item -ItemType Directory -Path $PwDir -Force | Out-Null
+        $PwFile = Join-Path $PwDir "pg.pw"
+        try {
+            $pwDirGrant = @(
+                $PwDir, "/inheritance:r", "/grant:r",
+                "*${SystemSid}:(OI)(CI)F",
+                "*${AdminSid}:(OI)(CI)F"
+            )
+            if ($CurrentUserSid -ne $SystemSid) {
+                $pwDirGrant += "*${CurrentUserSid}:(OI)(CI)F"
+            }
+            [void](Invoke-NativeLogged -FilePath "icacls.exe" -Arguments $pwDirGrant -Label "icacls pwdir")
+
+            [System.IO.File]::WriteAllText($PwFile, $PgSuperPlain, [System.Text.UTF8Encoding]::new($false))
+            $pwFileGrant = @(
+                $PwFile, "/inheritance:r", "/grant:r",
+                "*${SystemSid}:(F)",
+                "*${AdminSid}:(F)"
+            )
+            if ($CurrentUserSid -ne $SystemSid) {
+                $pwFileGrant += "*${CurrentUserSid}:(R)"
+            }
+            [void](Invoke-NativeLogged -FilePath "icacls.exe" -Arguments $pwFileGrant -Label "icacls pwfile")
+
+            Write-SetupLog "Initializing private PostgreSQL cluster at $PgDataDir..."
+            [void](Invoke-NativeLogged -FilePath $InitDbExe -Arguments @(
+                "-D", $PgDataDir,
+                "-U", $PgSuperUser,
+                "-A", "scram-sha-256",
+                "--pwfile=$PwFile",
+                "--encoding=UTF8",
+                "--locale=C"
+            ) -Label "initdb.exe")
+        } finally {
+            Remove-Item -Path $PwDir -Recurse -Force -ErrorAction SilentlyContinue
         }
 
-        $PwFile = Join-Path $DataDir ".initdb-pw.tmp"
-        [System.IO.File]::WriteAllText($PwFile, $PgSuperPlain, [System.Text.UTF8Encoding]::new($false))
-        Protect-SecretFile $PwFile
-        try {
-            & $InitDbExe -D "$PgDataDir" -U $PgSuperUser -A scram-sha-256 --pwfile="$PwFile" --encoding=UTF8 --locale=C | Out-File -FilePath $LogFile -Append -Encoding utf8
-            if ($LASTEXITCODE -ne 0) {
-                throw "initdb.exe failed with exit code $LASTEXITCODE."
-            }
-        } finally {
-            Remove-Item -Path $PwFile -Force -ErrorAction SilentlyContinue
+        $PgLogDir = Join-Path $PgDataDir "log"
+        if (-not (Test-Path $PgLogDir)) {
+            New-Item -ItemType Directory -Path $PgLogDir -Force | Out-Null
         }
 
         # Configure isolated localhost-only listener on dedicated port 5439 + UTC timezone.
@@ -174,57 +356,76 @@ log_truncate_on_rotation = on
         Write-SetupLog "Private PostgreSQL cluster initialized cleanly."
     } else {
         Write-SetupLog "Existing private PostgreSQL cluster detected at $PgDataDir — preserving data."
+        $PgLogDir = Join-Path $PgDataDir "log"
+        if (-not (Test-Path $PgLogDir)) {
+            New-Item -ItemType Directory -Path $PgLogDir -Force | Out-Null
+        }
     }
 
-    # Grant NETWORK SERVICE (S-1-5-20) full control on pgdata and read/exec on pgsql binaries.
-    icacls.exe "$PgDataDir" /grant "*S-1-5-20:(OI)(CI)F" /T | Out-Null
-    icacls.exe "$PgDir" /grant "*S-1-5-20:(OI)(CI)RX" /T | Out-Null
+    # Ensure NETWORK SERVICE (S-1-5-20) has full control over every file in pgdata after initdb/upgrade.
+    [void](Invoke-NativeLogged -FilePath "icacls.exe" -Arguments @(
+        $PgDataDir, "/grant", "*${NetSvcSid}:(OI)(CI)F", "/T", "/Q"
+    ) -Label "icacls pgdata NETWORK SERVICE")
 
     # 4. Register (or refresh) the dedicated PostgreSQL Windows Service.
     $ExistingDbSvc = Get-Service -Name $DbServiceName -ErrorAction SilentlyContinue
     if ($ExistingDbSvc) {
-        if ($ExistingDbSvc.Status -eq "Running") {
-            Write-SetupLog "Stopping existing $DbServiceName service before refresh..."
-            Stop-Service -Name $DbServiceName -Force
-            Start-Sleep -Seconds 2
-        }
-        & $PgCtlExe unregister -N $DbServiceName | Out-Null
+        Wait-ServiceStopped -Name $DbServiceName -TimeoutSeconds 20
+        [void](Invoke-NativeLogged -FilePath $PgCtlExe -Arguments @("unregister", "-N", $DbServiceName) -Label "pg_ctl unregister")
         Start-Sleep -Seconds 1
     }
 
     Write-SetupLog "Registering Windows Service '$DbServiceName'..."
-    & $PgCtlExe register -N $DbServiceName -U "NT AUTHORITY\NETWORK SERVICE" -D "$PgDataDir" -S auto -o "-p $PgPort" | Out-File -FilePath $LogFile -Append -Encoding utf8
-    if ($LASTEXITCODE -ne 0) {
-        throw "pg_ctl register failed with exit code $LASTEXITCODE."
-    }
-    sc.exe description $DbServiceName "Private PostgreSQL 16 database engine for patient-adt" | Out-Null
-    sc.exe failure $DbServiceName reset= 86400 actions= restart/5000/restart/5000/restart/5000 | Out-Null
-    sc.exe failureflag $DbServiceName 1 | Out-Null
+    [void](Invoke-NativeLogged -FilePath $PgCtlExe -Arguments @(
+        "register",
+        "-N", $DbServiceName,
+        "-U", "NT AUTHORITY\NETWORK SERVICE",
+        "-D", $PgDataDir,
+        "-S", "auto",
+        "-o", "-p $PgPort"
+    ) -Label "pg_ctl register")
+    [void](Invoke-NativeLogged -FilePath "sc.exe" -Arguments @("description", $DbServiceName, "Private PostgreSQL 16 database engine for patient-adt") -Label "sc description db")
+    [void](Invoke-NativeLogged -FilePath "sc.exe" -Arguments @("failure", $DbServiceName, "reset=", "86400", "actions=", "restart/5000/restart/5000/restart/5000") -Label "sc failure db")
+    [void](Invoke-NativeLogged -FilePath "sc.exe" -Arguments @("failureflag", $DbServiceName, "1") -Label "sc failureflag db")
 
     Start-Service -Name $DbServiceName
     Write-SetupLog "Waiting for PostgreSQL service '$DbServiceName' on port $PgPort..."
-    if (-not (Wait-PgReady -PsqlExe $PsqlExe -Port $PgPort -User $PgSuperUser -Password $PgSuperPlain -TimeoutSeconds 40)) {
+    if (-not (Wait-PgReady -PsqlExe $PsqlExe -Port $PgPort -User $PgSuperUser -Password $PgSuperPlain -TimeoutSeconds 45)) {
         throw "PostgreSQL service did not become ready on 127.0.0.1:$PgPort."
     }
 
     # 5. Ensure dedicated app role and database exist.
-    $env:PGPASSWORD = $PgSuperPlain
-    try {
-        $roleExists = (& $PsqlExe -h $PgHost -p $PgPort -U $PgSuperUser -d postgres -tAc "SELECT 1 FROM pg_roles WHERE rolname = '$DbUser';" | Out-String).Trim()
-        if ($roleExists -eq "1") {
-            & $PsqlExe -h $PgHost -p $PgPort -U $PgSuperUser -d postgres -v ON_ERROR_STOP=1 -c "ALTER ROLE $DbUser WITH LOGIN PASSWORD '$DbPassword';" | Out-Null
-        } else {
-            & $PsqlExe -h $PgHost -p $PgPort -U $PgSuperUser -d postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE $DbUser WITH LOGIN PASSWORD '$DbPassword';" | Out-Null
-        }
-        if ($LASTEXITCODE -ne 0) { throw "Failed to configure role '$DbUser'." }
+    $roleRes = Invoke-Psql -PsqlExe $PsqlExe -Arguments @(
+        "-h", $PgHost, "-p", "$PgPort", "-U", $PgSuperUser, "-d", "postgres",
+        "-tAc", "SELECT 1 FROM pg_roles WHERE rolname = '$DbUser';"
+    ) -Password $PgSuperPlain
+    if ($roleRes.ExitCode -ne 0) { throw "Failed to query pg_roles (exit $($roleRes.ExitCode))." }
 
-        $dbExists = (& $PsqlExe -h $PgHost -p $PgPort -U $PgSuperUser -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '$DbName';" | Out-String).Trim()
-        if ($dbExists -ne "1") {
-            & $PsqlExe -h $PgHost -p $PgPort -U $PgSuperUser -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE $DbName OWNER $DbUser;" | Out-Null
-            if ($LASTEXITCODE -ne 0) { throw "Failed to create database '$DbName'." }
-        }
-    } finally {
-        Remove-Item Env:\PGPASSWORD -ErrorAction SilentlyContinue
+    if ($roleRes.StdOut -eq "1") {
+        $sqlRes = Invoke-Psql -PsqlExe $PsqlExe -Arguments @(
+            "-h", $PgHost, "-p", "$PgPort", "-U", $PgSuperUser, "-d", "postgres",
+            "-v", "ON_ERROR_STOP=1", "-c", "ALTER ROLE $DbUser WITH LOGIN PASSWORD '$DbPassword';"
+        ) -Password $PgSuperPlain
+    } else {
+        $sqlRes = Invoke-Psql -PsqlExe $PsqlExe -Arguments @(
+            "-h", $PgHost, "-p", "$PgPort", "-U", $PgSuperUser, "-d", "postgres",
+            "-v", "ON_ERROR_STOP=1", "-c", "CREATE ROLE $DbUser WITH LOGIN PASSWORD '$DbPassword';"
+        ) -Password $PgSuperPlain
+    }
+    if ($sqlRes.ExitCode -ne 0) { throw "Failed to configure role '$DbUser' (exit $($sqlRes.ExitCode))." }
+
+    $dbRes = Invoke-Psql -PsqlExe $PsqlExe -Arguments @(
+        "-h", $PgHost, "-p", "$PgPort", "-U", $PgSuperUser, "-d", "postgres",
+        "-tAc", "SELECT 1 FROM pg_database WHERE datname = '$DbName';"
+    ) -Password $PgSuperPlain
+    if ($dbRes.ExitCode -ne 0) { throw "Failed to query pg_database (exit $($dbRes.ExitCode))." }
+
+    if ($dbRes.StdOut -ne "1") {
+        $createDbRes = Invoke-Psql -PsqlExe $PsqlExe -Arguments @(
+            "-h", $PgHost, "-p", "$PgPort", "-U", $PgSuperUser, "-d", "postgres",
+            "-v", "ON_ERROR_STOP=1", "-c", "CREATE DATABASE $DbName OWNER $DbUser;"
+        ) -Password $PgSuperPlain
+        if ($createDbRes.ExitCode -ne 0) { throw "Failed to create database '$DbName' (exit $($createDbRes.ExitCode))." }
     }
     Write-SetupLog "Database '$DbName' and role '$DbUser' ready."
 
@@ -260,17 +461,20 @@ log_truncate_on_rotation = on
     }
 
     # 7. Register auto-restarting patient-adt-server Windows Service (dependent on DB service) + LocalSubnet Firewall.
-    & $ServiceScript `
-        -ServerExe $ServerExe `
-        -EnvFile $EnvFile `
-        -ServiceName $ServiceName `
-        -DependOnService $DbServiceName `
-        -HttpPort $HttpPort `
-        -DiscoveryPort $DiscoveryPort | Out-File -FilePath $LogFile -Append -Encoding utf8
+    [void](Invoke-NativeLogged -FilePath "powershell.exe" -Arguments @(
+        "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+        "-File", $ServiceScript,
+        "-ServerExe", $ServerExe,
+        "-EnvFile", $EnvFile,
+        "-ServiceName", $ServiceName,
+        "-DependOnService", $DbServiceName,
+        "-HttpPort", "$HttpPort",
+        "-DiscoveryPort", "$DiscoveryPort"
+    ) -Label "install-server-service.ps1")
 
-    # 8. Verify GET /api/v1/health responds cleanly.
+    # 8. Verify GET /api/v1/health responds cleanly with DB connected.
     $healthy = $false
-    for ($i = 0; $i -lt 25; $i++) {
+    for ($i = 0; $i -lt 30; $i++) {
         try {
             $resp = Invoke-RestMethod -Uri "http://127.0.0.1:$HttpPort/api/v1/health" -TimeoutSec 2
             if ($resp.db_connected -eq $true) {
@@ -286,10 +490,24 @@ log_truncate_on_rotation = on
         throw "Service '$ServiceName' started, but /api/v1/health did not confirm DB connectivity."
     }
 
+    $okStamp = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+    [System.IO.File]::WriteAllText($OkFlagFile, "OK $okStamp`n", [System.Text.UTF8Encoding]::new($false))
     Write-SetupLog "SUCCESS: patient-adt-server is healthy and listening on port $HttpPort (UDP discovery $DiscoveryPort)."
     exit 0
 } catch {
     Write-SetupLog "ERROR: $($_.Exception.Message)"
     Write-SetupLog $_.ScriptStackTrace
+    if (Test-Path $PgDataDir) {
+        $prevPref = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        try {
+            $aclDump = & icacls.exe $PgDataDir 2>&1
+            foreach ($line in @($aclDump)) {
+                Add-Content -Path $LogFile -Value "ACL: $($line.ToString())" -Encoding utf8
+            }
+        } finally {
+            $ErrorActionPreference = $prevPref
+        }
+    }
     exit 1
 }

@@ -99,7 +99,10 @@ export function SearchableCombobox({
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
     if (e.key === "Escape") {
-      setOpen(false);
+      if (open) {
+        e.stopPropagation();
+        setOpen(false);
+      }
       return;
     }
     if (e.key === "ArrowDown") {

@@ -25,7 +25,7 @@ interface HomeTabProps {
   api: ReturnType<typeof import("../services/api").createApiClient>;
   user: UserSummary;
   refreshToken: number;
-  initialShowArchived?: boolean;
+  archivedTrigger?: number;
   onNewAdmission: () => void;
   onEditAdmission: (admission: AdmissionDto) => void;
   onPrintAdmission: (admission: AdmissionDto) => void;
@@ -36,7 +36,7 @@ export function HomeTab({
   api,
   user,
   refreshToken,
-  initialShowArchived = false,
+  archivedTrigger = 0,
   onNewAdmission,
   onEditAdmission,
   onPrintAdmission,
@@ -47,7 +47,7 @@ export function HomeTab({
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "admitted" | "discharged">("all");
   const [todayOnly, setTodayOnly] = useState(false);
-  const [includeArchived, setIncludeArchived] = useState(initialShowArchived && isAdmin);
+  const [includeArchived, setIncludeArchived] = useState(archivedTrigger > 0 && isAdmin);
   const [page, setPage] = useState(1);
   const pageSize = 20;
 
@@ -71,10 +71,11 @@ export function HomeTab({
   }, [search]);
 
   useEffect(() => {
-    if (initialShowArchived && isAdmin) {
+    if (archivedTrigger > 0 && isAdmin) {
       setIncludeArchived(true);
+      setPage(1);
     }
-  }, [initialShowArchived, isAdmin]);
+  }, [archivedTrigger, isAdmin]);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -249,7 +250,7 @@ export function HomeTab({
                 setPage(1);
               }}
             >
-              مقيم / داخل
+              مقيم
             </button>
             <button
               type="button"

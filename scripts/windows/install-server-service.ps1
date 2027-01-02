@@ -18,6 +18,19 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+function Wait-ServiceStopped([string]$Name, [int]$TimeoutSeconds = 20) {
+    $svc = Get-Service -Name $Name -ErrorAction SilentlyContinue
+    if (-not $svc -or $svc.Status -eq "Stopped") { return }
+    Write-Output "Stopping existing service '$Name'..."
+    Stop-Service -Name $Name -Force -ErrorAction SilentlyContinue
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    while ((Get-Date) -lt $deadline) {
+        $svc.Refresh()
+        if ($svc.Status -eq "Stopped") { return }
+        Start-Sleep -Milliseconds 400
+    }
+}
+
 $ResolvedExe = (Resolve-Path -Path $ServerExe).Path
 $InstallDir = Split-Path -Path $ResolvedExe -Parent
 if (-not $EnvFile) {
@@ -35,30 +48,33 @@ if (-not (Test-Path $EnvFile)) {
 
 $Existing = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
 if ($Existing) {
-    if ($Existing.Status -ne "Stopped") {
-        Write-Host "Stopping existing service '$ServiceName'..."
-        Stop-Service -Name $ServiceName -Force
-        Start-Sleep -Seconds 2
-    }
-    Write-Host "Removing existing service definition..."
+    Wait-ServiceStopped -Name $ServiceName -TimeoutSeconds 20
+    Write-Output "Removing existing service definition..."
     sc.exe delete $ServiceName | Out-Null
-    Start-Sleep -Seconds 2
+    Start-Sleep -Seconds 1
 }
 
+# Use New-Service instead of sc.exe create so embedded quotes around paths containing spaces
+# (e.g. C:\Program Files\...) are never stripped by Windows PowerShell 5.1 argument quoting.
 $BinPath = "`"$ResolvedExe`" --service"
-Write-Host "Creating Windows Service '$ServiceName' -> $BinPath"
-$scArgs = @("create", $ServiceName, "binPath=", $BinPath, "start=", "auto", "DisplayName=", $DisplayName)
-if ($DependOnService) {
-    $scArgs += @("depend=", $DependOnService)
+Write-Output "Creating Windows Service '$ServiceName' -> $BinPath"
+$svcParams = @{
+    Name           = $ServiceName
+    BinaryPathName = $BinPath
+    StartupType    = "Automatic"
+    DisplayName    = $DisplayName
+    Description    = "Hospital Patient Admission & Discharge API server (patient-adt)"
 }
-& sc.exe @scArgs | Out-Null
-if ($LASTEXITCODE -ne 0) { throw "Failed to create Windows Service." }
-
-sc.exe description $ServiceName "Hospital Patient Admission & Discharge API server (patient-adt)" | Out-Null
+if ($DependOnService) {
+    $svcParams["DependsOn"] = @($DependOnService)
+}
+New-Service @svcParams | Out-Null
 
 # Configure automatic restart after 5 seconds on failure
-sc.exe failure $ServiceName reset= 86400 actions= restart/5000/restart/5000/restart/5000 | Out-Null
-sc.exe failureflag $ServiceName 1 | Out-Null
+& sc.exe failure $ServiceName reset= 86400 actions= restart/5000/restart/5000/restart/5000 | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "sc.exe failure failed with exit code $LASTEXITCODE." }
+& sc.exe failureflag $ServiceName 1 | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "sc.exe failureflag failed with exit code $LASTEXITCODE." }
 
 # Allow LAN subnet traffic regardless of whether Windows classified the Ethernet/Wi-Fi as Private, Domain, or Public.
 $HttpRule = "patient-adt-http-$HttpPort"
@@ -71,9 +87,9 @@ Remove-NetFirewallRule -DisplayName $UdpRule -ErrorAction SilentlyContinue
 New-NetFirewallRule -DisplayName $UdpRule -Direction Inbound -Protocol UDP -LocalPort $DiscoveryPort -RemoteAddress LocalSubnet -Profile Any -Action Allow | Out-Null
 
 if (Test-Path $EnvFile) {
-    Write-Host "Starting service '$ServiceName'..."
+    Write-Output "Starting service '$ServiceName'..."
     Start-Service -Name $ServiceName
-    Get-Service -Name $ServiceName | Format-Table -AutoSize
+    (Get-Service -Name $ServiceName | Format-Table -AutoSize | Out-String).Trim()
 } else {
-    Write-Host "Service installed. Create '$EnvFile' and start the service."
+    Write-Output "Service installed. Create '$EnvFile' and start the service."
 }

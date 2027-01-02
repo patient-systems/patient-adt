@@ -84,19 +84,29 @@ var
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ResultCode: Integer;
+  StopCmd: String;
 begin
   Result := '';
   SetupExitFailed := False;
-  // Stop existing Windows Service cleanly before overwriting binaries during upgrades.
-  Exec('sc.exe', 'stop patient-adt-server', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-  Sleep(1500);
+  // Clear previous success marker so upgrades cannot mask a setup failure.
+  DeleteFile(ExpandConstant('{commonappdata}\patient-adt\logs\setup-ok.flag'));
+  // Stop both server and private PostgreSQL services and wait until stopped
+  // so Inno Setup can overwrite patient-adt-server.exe and pgsql binaries cleanly on upgrade.
+  StopCmd :=
+    '-NoProfile -NonInteractive -WindowStyle Hidden -Command "' +
+    'foreach ($n in ''patient-adt-server'',''patient-adt-postgres'') { ' +
+    '$s = Get-Service -Name $n -ErrorAction SilentlyContinue; ' +
+    'if ($s -and $s.Status -ne ''Stopped'') { ' +
+    'Stop-Service -Name $n -Force -ErrorAction SilentlyContinue; ' +
+    'for ($i=0; $i -lt 40; $i++) { $s.Refresh(); if ($s.Status -eq ''Stopped'') { break }; Start-Sleep -Milliseconds 400 } } }"';
+  Exec('powershell.exe', StopCmd, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
   begin
-    if not FileExists(ExpandConstant('{commonappdata}\patient-adt\.env')) then
+    if not FileExists(ExpandConstant('{commonappdata}\patient-adt\logs\setup-ok.flag')) then
     begin
       SetupExitFailed := True;
       MsgBox(

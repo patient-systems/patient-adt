@@ -343,7 +343,7 @@ async fn download_and_install_update(
         .updater_builder()
         .endpoints(vec![endpoint_url])
         .map_err(|e| format!("تعذر إعداد مصدر التحديثات: {e}"))?
-        .timeout(Duration::from_secs(60))
+        .timeout(Duration::from_secs(300))
         .build()
         .map_err(|e| format!("تعذر تهيئة نظام التحديث: {e}"))?;
 

@@ -7,7 +7,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 rust-version = "1.94.0"
 license = "UNLICENSED"
@@ -17,6 +17,7 @@ patient-adt-shared = { path = "crates/shared" }
 
 # Async & Web
 tokio = { version = "1.55.1", features = ["rt-multi-thread", "macros", "net", "signal", "time", "process", "sync", "fs"] }
+tokio-util = { version = "0.7.20", features = ["io"] }
 axum = { version = "0.8.9", features = ["json", "query", "tokio", "http1"] }
 tower-http = { version = "0.7.1", features = ["cors", "trace", "limit"] }
 

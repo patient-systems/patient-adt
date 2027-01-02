@@ -70,7 +70,7 @@ export function App() {
   ]);
   const [activeTabId, setActiveTabId] = useState("registration");
   const [editAdmissions, setEditAdmissions] = useState<Record<string, AdmissionDto>>({});
-  const [showArchivedShortcut, setShowArchivedShortcut] = useState(false);
+  const [archivedTrigger, setArchivedTrigger] = useState(0);
 
   // Global keyboard shortcut counters & print state
   const [homeRefreshCounter, setHomeRefreshCounter] = useState(0);
@@ -514,7 +514,7 @@ export function App() {
               api={api}
               user={user}
               refreshToken={homeRefreshCounter}
-              initialShowArchived={showArchivedShortcut}
+              archivedTrigger={archivedTrigger}
               onNewAdmission={() => setActiveTabId("registration")}
               onEditAdmission={openEditTab}
               onPrintAdmission={triggerPrint}
@@ -575,7 +575,7 @@ export function App() {
                 }}
                 onMasterDataChanged={loadWorkspaceBootstrap}
                 onOpenArchivedView={() => {
-                  setShowArchivedShortcut(true);
+                  setArchivedTrigger((n) => n + 1);
                   setActiveTabId("home");
                   setHomeRefreshCounter((n) => n + 1);
                 }}

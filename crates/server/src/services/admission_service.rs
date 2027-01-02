@@ -70,9 +70,10 @@ pub async fn get_admission(pool: &PgPool, id: Uuid, is_admin: bool) -> AppResult
 }
 
 pub fn compute_request_hash(req: &CreateAdmissionRequest) -> String {
-    // Deterministic digest of core request fields to detect conflicting idempotency key reuse.
+    // Deterministic digest of admission payload fields to detect conflicting idempotency key reuse.
+    // Deliberately excludes `allow_duplicate_open_admission` so confirming a warning retries cleanly.
     let canonical = format!(
-        "{}|{}|{}|{}|{}|{}|{}",
+        "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
         req.patient
             .existing_patient_id
             .map(|u| u.to_string())
@@ -80,9 +81,24 @@ pub fn compute_request_hash(req: &CreateAdmissionRequest) -> String {
         req.patient.full_name.trim(),
         req.patient.national_id.as_deref().unwrap_or("").trim(),
         req.patient.phone.as_deref().unwrap_or("").trim(),
+        req.patient
+            .address_id
+            .map(|u| u.to_string())
+            .unwrap_or_default(),
+        req.patient.address_text.as_deref().unwrap_or("").trim(),
+        req.patient.gender.map(|g| g.as_db_str()).unwrap_or(""),
+        req.patient
+            .date_of_birth
+            .map(|d| d.to_string())
+            .unwrap_or_default(),
+        req.patient
+            .age_years
+            .map(|a| a.to_string())
+            .unwrap_or_default(),
         req.admission_type_id,
         req.department_id,
         req.diagnosis_id.map(|u| u.to_string()).unwrap_or_default(),
+        req.notes.as_deref().unwrap_or("").trim(),
     );
     hex::encode(Sha256::digest(canonical.as_bytes()))
 }

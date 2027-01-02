@@ -19,7 +19,7 @@ use sqlx::postgres::PgPoolOptions;
 use tokio::sync::watch;
 
 use crate::config::Config;
-use crate::repositories::{auth_repo, settings_repo};
+use crate::repositories::{auth_repo, backup_repo, settings_repo};
 use crate::state::AppState;
 
 fn main() -> Result<(), String> {
@@ -100,11 +100,16 @@ async fn run_server_async(
         .map_err(|e| format!("Failed to run database migrations: {e}"))?;
     tracing::info!("Database migrations are up to date");
 
-    // Clean expired sessions on boot.
+    // Clean expired sessions and mark any interrupted backups on boot.
     if let Ok(removed) = auth_repo::delete_expired_sessions(&pool).await
         && removed > 0
     {
         tracing::info!(removed, "Purged expired sessions");
+    }
+    if let Ok(fixed) = backup_repo::mark_stale_running_backups_failed(&pool).await
+        && fixed > 0
+    {
+        tracing::warn!(fixed, "Marked interrupted backup runs as failed");
     }
 
     let initial_hospital_name = settings_repo::get_settings(&pool)

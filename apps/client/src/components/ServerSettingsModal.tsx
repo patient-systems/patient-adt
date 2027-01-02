@@ -101,8 +101,9 @@ export function ServerSettingsModal({
     setStatus(null);
     try {
       const normalized = serverInput.trim();
+      const hasSchemeHttps = normalized.toLowerCase().startsWith("https://");
       const urlWithPort =
-        normalized && !/:(\d+)(\/|$)/.test(normalized)
+        normalized && !hasSchemeHttps && !/:(\d+)(\/|$)/.test(normalized)
           ? `${normalized.replace(/\/+$/, "")}:8080`
           : normalized;
       const { health, latencyMs } = await probeServer(urlWithPort);

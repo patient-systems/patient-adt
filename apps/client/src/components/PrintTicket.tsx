@@ -17,7 +17,7 @@ export function PrintTicket({ admission, hospitalName, mode }: PrintTicketProps)
         ? "أنثى"
         : "—";
 
-  const statusLabel = admission.status === "admitted" ? "مقيم / داخل" : "خروج";
+  const statusLabel = admission.status === "admitted" ? "مقيم" : "خروج";
 
   if (mode === "thermal_80mm") {
     return (

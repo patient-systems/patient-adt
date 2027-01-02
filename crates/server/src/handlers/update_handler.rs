@@ -2,9 +2,10 @@ use axum::Json;
 use axum::body::Body;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use axum::http::header::{CONTENT_TYPE, HOST, HeaderMap, HeaderValue};
+use axum::http::header::{CONTENT_LENGTH, CONTENT_TYPE, HOST, HeaderMap, HeaderValue};
 use axum::response::{IntoResponse, Response};
 use serde_json::Value;
+use tokio_util::io::ReaderStream;
 
 use crate::services::update_manifest_service::{is_safe_filename, rewrite_updater_manifest};
 use crate::state::AppState;
@@ -48,7 +49,8 @@ pub async fn latest_manifest(State(state): State<AppState>, headers: HeaderMap) 
     (StatusCode::OK, Json(rewritten)).into_response()
 }
 
-/// Serves signed installer/update bundle files from `UPDATES_DIR` with strict path traversal protection.
+/// Streams signed installer/update bundle files from `UPDATES_DIR` asynchronously
+/// (constant low RAM usage regardless of installer size) with strict path traversal protection.
 pub async fn download_bundle(
     State(state): State<AppState>,
     Path(filename): Path<String>,
@@ -58,9 +60,15 @@ pub async fn download_bundle(
     }
 
     let file_path = state.config.updates_dir.join(&filename);
-    let Ok(bytes) = tokio::fs::read(&file_path).await else {
+    let Ok(file) = tokio::fs::File::open(&file_path).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
+    let Ok(metadata) = file.metadata().await else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    if !metadata.is_file() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
 
     let content_type = if filename.ends_with(".zip") {
         "application/zip"
@@ -74,9 +82,13 @@ pub async fn download_bundle(
         "application/octet-stream"
     };
 
-    let mut resp = Response::new(Body::from(bytes));
+    let stream = ReaderStream::with_capacity(file, 64 * 1024);
+    let mut resp = Response::new(Body::from_stream(stream));
     *resp.status_mut() = StatusCode::OK;
     resp.headers_mut()
         .insert(CONTENT_TYPE, HeaderValue::from_static(content_type));
+    if let Ok(len_val) = HeaderValue::from_str(&metadata.len().to_string()) {
+        resp.headers_mut().insert(CONTENT_LENGTH, len_val);
+    }
     resp
 }

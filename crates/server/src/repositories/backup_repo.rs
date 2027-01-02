@@ -88,6 +88,22 @@ pub async fn mark_backup_failed(
     Ok(())
 }
 
+/// Marks any backup rows left stuck in `'running'` after an unexpected crash/restart as `'failed'`.
+pub async fn mark_stale_running_backups_failed(pool: &PgPool) -> Result<u64, sqlx::Error> {
+    let res = sqlx::query(
+        r#"
+        UPDATE backup_runs
+        SET status = 'failed',
+            error_message = 'توقف النسخ الاحتياطي بسبب إعادة تشغيل الخادم.',
+            finished_at = NOW()
+        WHERE status = 'running'
+        "#,
+    )
+    .execute(pool)
+    .await?;
+    Ok(res.rows_affected())
+}
+
 pub async fn list_recent_backups(
     pool: &PgPool,
     limit: i64,
