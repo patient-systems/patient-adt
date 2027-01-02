@@ -2589,7 +2589,7 @@ dependencies = [
 
 [[package]]
 name = "patient-adt-client"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "patient-adt-shared",
  "reqwest",
@@ -2609,7 +2609,7 @@ dependencies = [
 
 [[package]]
 name = "patient-adt-server"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "argon2",
  "axum",
@@ -2638,7 +2638,7 @@ dependencies = [
 
 [[package]]
 name = "patient-adt-shared"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "serde",
  "serde_json",

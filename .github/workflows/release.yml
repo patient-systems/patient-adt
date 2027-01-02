@@ -284,7 +284,7 @@ jobs:
               $health.db_connected -ne $true -or
               $health.setup_required -ne $true -or
               $health.service -ne "patient-adt" -or
-              $health.version -ne $env:APP_VERSION
+              $health.server_version -ne $env:APP_VERSION
             ) {
               throw "Health check failed contract validation."
             }
