@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   CARGO_INCREMENTAL: 0
@@ -354,6 +354,8 @@ jobs:
     name: Build & sign Tauri v2 client installer (offline WebView2)
     runs-on: windows-latest
     timeout-minutes: 30
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
 
@@ -462,6 +464,8 @@ jobs:
     needs: [build-server, build-client]
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: write
     steps:
       - name: Download server artifacts
         uses: actions/download-artifact@v8
