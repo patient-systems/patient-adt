@@ -25,7 +25,6 @@
   const statusEl = document.getElementById("release-status");
   const heroMetaEl = document.getElementById("hero-release-note");
   const heroDownloadBtn = document.getElementById("hero-download-btn");
-  const heroServerLink = document.getElementById("hero-server-link");
   const downloadStartedEl = document.getElementById("download-started-note");
   const clientBtn = document.getElementById("client-download-btn");
   const clientAlt = document.getElementById("client-alt-link");
@@ -36,6 +35,7 @@
   const releasePageLink = document.getElementById("release-page-link");
   const serverFilesList = document.getElementById("server-files-list");
   const previewServerVersion = document.getElementById("preview-server-version");
+  const previewStatusVersion = document.getElementById("preview-status-version");
 
   function bindDownloadFeedback() {
     const triggers = document.querySelectorAll("[data-direct-download]");
@@ -149,6 +149,9 @@
     if (previewServerVersion && tag) {
       previewServerVersion.textContent = tag;
     }
+    if (previewStatusVersion && tag) {
+      previewStatusVersion.textContent = tag;
+    }
 
     if (releasePageLink && manifest.html_url) {
       releasePageLink.href = manifest.html_url;
@@ -193,7 +196,6 @@
 
     if (manifest.server && manifest.server.url) {
       const sizeLabel = formatSize(manifest.server.size);
-      if (heroServerLink) heroServerLink.href = manifest.server.url;
       if (serverBtn) {
         serverBtn.href = manifest.server.url;
         setButtonLabel(serverBtn, hasBundle ? "تحميل الخادم فقط" : "تحميل الخادم المركزي", sizeLabel);

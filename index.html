@@ -54,24 +54,17 @@
                 id="hero-download-btn"
                 class="btn btn-primary"
                 href="https://github.com/patient-systems/patient-adt/releases/download/v0.1.2/patient-adt-v0.1.2-windows-bundle.zip"
-                data-direct-download="تطبيق الاستقبال"
+                data-direct-download="الحزمة الكاملة (الخادم + الاستقبال)"
                 data-feedback-target="download-started-note"
                 >تحميل الحزمة الكاملة (الخادم + الاستقبال)</a
               >
-              <a
-                id="hero-server-link"
-                class="btn btn-quiet"
-                href="https://github.com/patient-systems/patient-adt/releases/download/v0.1.2/patient-adt-server-setup.exe"
-                data-direct-download="الخادم المركزي"
-                data-feedback-target="download-started-note"
-                >تحميل الخادم المركزي</a
-              >
+              <a class="btn btn-quiet" href="#downloads">خيارات التحميل المنفصلة</a>
             </div>
             <p class="hero-meta" id="hero-release-note">الإصدار <bdi dir="ltr">v0.1.2</bdi> · <bdi dir="ltr">Windows 10/11</bdi> · <bdi dir="ltr">342.5 MB</bdi> · ملف مضغوط واحد · يعمل دون إنترنت</p>
             <p class="hero-hint">
-              <strong>أول مرة تشغّل النظام؟</strong> ثبّت «الخادم المركزي» على
-              جهاز رئيسي واحد أولًا، ثم «تطبيق الاستقبال» على باقي الأجهزة.
-              <a class="inline-meta-link" href="#downloads">مقارنة النسختين</a>
+              <strong>تشمل الحزمة الكاملة:</strong> مثبّت «الخادم المركزي» للجهاز الرئيسي
+              ومثبّت «تطبيق الاستقبال» لأجهزة الموظفين. عند تحديث جهاز واحد فقط،
+              <a class="inline-meta-link" href="#downloads">اختر الملف المنفصل</a>.
             </p>
             <p class="download-started" id="download-started-note" role="status" aria-live="polite" hidden></p>
           </div>
@@ -325,7 +318,7 @@
                     </div>
                     <div class="preview-diag">
                       <span>الاكتشاف التلقائي</span>
-                      <strong class="tabular">UDP 47821</strong>
+                      <strong class="ok-text">مفعّل</strong>
                     </div>
                     <div class="preview-diag">
                       <span>النسخ اليومي</span>
@@ -343,9 +336,9 @@
             <div class="preview-statusbar" aria-hidden="true">
               <span class="preview-conn">
                 <span class="dot"></span>
-                <span>متصل: SERVER-PC <span class="preview-latency tabular">(2ms)</span></span>
+                <span>متصل بالخادم (SERVER-PC)</span>
               </span>
-              <span class="tabular">وضع الطباعة: A4 / A5</span>
+              <span class="tabular">الإصدار <bdi dir="ltr" id="preview-status-version">v0.1.2</bdi></span>
             </div>
           </figure>
         </div>
@@ -462,10 +455,9 @@
               <div>
                 <h3>ثبّت الخادم على الجهاز الرئيسي</h3>
                 <p>
-                  افتح ملف «الخادم المركزي» مرة واحدة فقط على جهاز واحد في
-                  المستشفى. يُثبّت البرنامج وقاعدة البيانات تلقائيًا، وتظهر في
-                  النهاية كلمة مرور حساب المدير الأولى — انسخها لتستخدمها عند أول
-                  دخول.
+                  فك ضغط الحزمة وشغّل ملف «الخادم المركزي» مرة واحدة فقط على جهاز
+                  واحد في المستشفى. يتثبّت الخادم وقاعدة البيانات بصمت دون إنترنت
+                  ودون الحاجة إلى نوافذ أوامر أو إعداد كلمة مرور لقاعدة البيانات.
                 </p>
               </div>
             </li>
@@ -474,19 +466,20 @@
               <div>
                 <h3>ثبّت التطبيق على أجهزة الاستقبال</h3>
                 <p>
-                  افتح ملف «تطبيق الاستقبال» على كل جهاز موظف. سيتصل بالجهاز
-                  الرئيسي تلقائيًا فور تشغيله ويعرض حالة الاتصال أسفل النافذة.
+                  شغّل ملف «تطبيق الاستقبال» على كل جهاز موظف. يكتشف التطبيق
+                  الجهاز الرئيسي تلقائيًا داخل شبكة المستشفى ويعرض حالة الاتصال
+                  أسفل النافذة.
                 </p>
               </div>
             </li>
             <li>
               <span class="step-num tabular" aria-hidden="true">3</span>
               <div>
-                <h3>سجّل الدخول وابدأ العمل</h3>
+                <h3>أكمل معالج الإعداد الأولي وابدأ العمل</h3>
                 <p>
-                  سجّل الدخول باسم المستخدم <code>admin</code> وكلمة المرور
-                  المؤقتة؛ سيطلب منك النظام تغييرها فورًا، ثم أضف اسم المستشفى من
-                  «إدارة النظام» ليظهر على تذاكر الطباعة.
+                  عند فتح التطبيق لأول مرة، يظهر معالج الإعداد الأولي لتسجيل اسم
+                  المستشفى وإنشاء حساب مدير النظام وكلمة المرور الخاصة بك مباشرة،
+                  ثم إضافة حسابات الموظفين من «إدارة النظام».
                 </p>
               </div>
             </li>
@@ -512,18 +505,21 @@
                   </dd>
                 </div>
                 <div>
-                  <dt>كلمة مرور المدير الأولية</dt>
+                  <dt>الإعداد الأولي لحساب المدير</dt>
                   <dd>
-                    تظهر كلمة مرور عشوائية لحساب <code>admin</code> مرة واحدة
-                    بعد التثبيت، ويُجبر النظام على تغييرها عند أول دخول.
+                    لا توجد كلمة مرور افتراضية أو مؤقتة؛ يُنشئ المدير اسمه وكلمة
+                    مروره واسم المستشفى من معالج الإعداد الأولي داخل التطبيق عند
+                    أول تشغيل.
                   </dd>
                 </div>
                 <div>
                   <dt>منافذ الشبكة المحلية</dt>
                   <dd>
                     يفتح المثبّت افتراضيًا <code>8080/TCP</code> و<code>47821/UDP</code>
-                    لشبكات <bdi dir="ltr">Private</bdi> و<bdi dir="ltr">Domain</bdi>
-                    فقط دون فتح أي منفذ للشبكات العامة.
+                    لنطاق <bdi dir="ltr">LocalSubnet</bdi> فقط عبر جميع ملفات
+                    الشبكة (<bdi dir="ltr">Private</bdi> / <bdi dir="ltr">Domain</bdi>
+                    / <bdi dir="ltr">Public</bdi>) لضمان عمل الاكتشاف التلقائي داخل
+                    شبكة المستشفى دون فتحها للإنترنت.
                   </dd>
                 </div>
                 <div>
@@ -641,6 +637,6 @@
       </div>
     </footer>
 
-    <script src="./app.js?v=11" defer></script>
+    <script src="./app.js?v=12" defer></script>
   </body>
 </html>
