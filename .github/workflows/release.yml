@@ -17,11 +17,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release-windows:
-    name: Build & sign offline Windows server and client installers
+  build-server:
+    name: Build & smoke-test offline Windows server installer
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 25
     outputs:
+      version: ${{ steps.meta.outputs.version }}
       tag: ${{ steps.meta.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
@@ -61,22 +62,14 @@ jobs:
           "rust_channel=$($Matches[1])" >> $env:GITHUB_OUTPUT
           Write-Host "Verified version parity: $expectedTag (Rust $($Matches[1]))"
 
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: apps/client/package-lock.json
-
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@v1
         with:
           toolchain: ${{ steps.meta.outputs.rust_channel }}
 
       - uses: Swatinem/rust-cache@v2
-
-      - name: Install frontend dependencies
-        working-directory: apps/client
-        run: npm ci
+        with:
+          shared-key: "release-server-win"
 
       - name: Build release server and seed binaries
         run: cargo build --release -p patient-adt-server
@@ -135,9 +128,17 @@ jobs:
           }
           Remove-Item -Recurse -Force $pgExtract
 
-          foreach ($required in @("initdb.exe", "pg_ctl.exe", "psql.exe", "pg_dump.exe", "pg_restore.exe")) {
-            $p = Join-Path $pgPortable "bin\$required"
-            if (-not (Test-Path $p)) { throw "Required PostgreSQL binary missing after trim: $p" }
+          foreach ($required in @(
+            "bin\initdb.exe",
+            "bin\pg_ctl.exe",
+            "bin\psql.exe",
+            "bin\pg_dump.exe",
+            "bin\pg_restore.exe",
+            "lib\pg_trgm.dll",
+            "share\extension\pg_trgm.control"
+          )) {
+            $p = Join-Path $pgPortable $required
+            if (-not (Test-Path $p)) { throw "Required PostgreSQL runtime file missing after trim: $p" }
           }
 
           # Bundle Microsoft VC++ 2015-2022 Redistributable x64 (installed silently only if missing on target PC).
@@ -184,6 +185,8 @@ jobs:
 
       - name: Smoke-test silent Windows server installer (real initdb, services, health, uninstall)
         shell: pwsh
+        env:
+          APP_VERSION: ${{ steps.meta.outputs.version }}
         run: |
           $ErrorActionPreference = "Stop"
           $setupExe = (Resolve-Path "target\installer\patient-adt-server-setup.exe").Path
@@ -193,9 +196,61 @@ jobs:
           $okFlag = Join-Path $dataDir "logs\setup-ok.flag"
           $uninstaller = "C:\Program Files\patient-adt-server\unins000.exe"
 
+          function Dump-SmokeDiagnostics {
+            Write-Host "=== Related running processes ==="
+            Get-Process -ErrorAction SilentlyContinue |
+              Where-Object { $_.ProcessName -match 'patient-adt|postgres|initdb|pg_ctl|vc_redist|icacls|sc$|unins' } |
+              Select-Object Id, ProcessName, StartTime, CPU |
+              Format-Table -AutoSize | Out-String | Write-Host
+
+            Write-Host "=== setup.log ==="
+            if (Test-Path $setupLog) { Get-Content $setupLog } else { Write-Host "(setup.log missing)" }
+
+            Write-Host "=== inno-setup.log (tail) ==="
+            if (Test-Path $innoLog) { Get-Content $innoLog -Tail 100 } else { Write-Host "(inno-setup.log missing)" }
+
+            $pgLogDir = Join-Path $dataDir "pgdata\log"
+            if (Test-Path $pgLogDir) {
+              $latestPgLog = Get-ChildItem -Path $pgLogDir -File -ErrorAction SilentlyContinue |
+                Sort-Object LastWriteTime -Descending | Select-Object -First 1
+              if ($latestPgLog) {
+                Write-Host "=== PostgreSQL log ($($latestPgLog.Name), tail) ==="
+                Get-Content $latestPgLog.FullName -Tail 60
+              }
+            }
+
+            $srvLogDir = Join-Path $dataDir "logs"
+            $latestSrvLog = Get-ChildItem -Path $srvLogDir -Filter "patient-adt-server.log*" -File -ErrorAction SilentlyContinue |
+              Sort-Object LastWriteTime -Descending | Select-Object -First 1
+            if ($latestSrvLog) {
+              Write-Host "=== Server log ($($latestSrvLog.Name), tail) ==="
+              Get-Content $latestSrvLog.FullName -Tail 60
+            }
+
+            Write-Host "=== Windows Application Event Log (warnings/errors, last 10m) ==="
+            try {
+              Get-WinEvent -FilterHashtable @{
+                LogName   = "Application"
+                Level     = 1, 2, 3
+                StartTime = (Get-Date).AddMinutes(-10)
+              } -MaxEvents 20 -ErrorAction SilentlyContinue |
+                Select-Object TimeCreated, ProviderName, Id, Message |
+                Format-List | Out-String | Write-Host
+            } catch {
+              Write-Host "(Could not query Application Event Log: $($_.Exception.Message))"
+            }
+          }
+
           try {
-            Write-Host "Running silent install smoke test: $setupExe"
-            $proc = Start-Process -FilePath $setupExe -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=`"$innoLog`"" -Wait -PassThru
+            Write-Host "Running silent install smoke test (timeout 180s): $setupExe"
+            $proc = Start-Process -FilePath $setupExe -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=`"$innoLog`"" -PassThru
+            if (-not $proc.WaitForExit(180000)) {
+              Write-Host "ERROR: Installer timed out after 180s (PID $($proc.Id))."
+              Dump-SmokeDiagnostics
+              & taskkill.exe /F /T /PID $proc.Id 2>$null | Out-Null
+              throw "patient-adt-server-setup.exe timed out after 180 seconds"
+            }
+
             Write-Host "Installer exit code: $($proc.ExitCode)"
             if ($proc.ExitCode -ne 0) {
               throw "patient-adt-server-setup.exe exited with code $($proc.ExitCode)"
@@ -220,20 +275,26 @@ jobs:
 
             $health = Invoke-RestMethod -Uri "http://127.0.0.1:8080/api/v1/health" -TimeoutSec 5
             Write-Host "Health response: $($health | ConvertTo-Json -Compress)"
-            if ($health.db_connected -ne $true -or $health.setup_required -ne $true -or $health.service -ne "patient-adt") {
+            if (
+              $health.db_connected -ne $true -or
+              $health.setup_required -ne $true -or
+              $health.service -ne "patient-adt" -or
+              $health.version -ne $env:APP_VERSION
+            ) {
               throw "Health check failed contract validation."
             }
             Write-Host "Silent Windows server installer smoke test PASSED."
           } catch {
-            Write-Host "=== setup.log ==="
-            if (Test-Path $setupLog) { Get-Content $setupLog } else { Write-Host "(setup.log missing)" }
-            Write-Host "=== inno-setup.log (tail) ==="
-            if (Test-Path $innoLog) { Get-Content $innoLog -Tail 80 } else { Write-Host "(inno-setup.log missing)" }
+            Dump-SmokeDiagnostics
             throw
           } finally {
             if (Test-Path $uninstaller) {
-              Write-Host "Running silent uninstaller cleanup..."
-              Start-Process -FilePath $uninstaller -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait | Out-Null
+              Write-Host "Running silent uninstaller cleanup (timeout 60s)..."
+              $uproc = Start-Process -FilePath $uninstaller -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -PassThru
+              if (-not $uproc.WaitForExit(60000)) {
+                Write-Warning "Silent uninstaller timed out after 60s (PID $($uproc.Id)); terminating tree."
+                & taskkill.exe /F /T /PID $uproc.Id 2>$null | Out-Null
+              }
               for ($i = 0; $i -lt 40; $i++) {
                 $rem = @(Get-Service -Name "patient-adt-server", "patient-adt-postgres" -ErrorAction SilentlyContinue)
                 if ($rem.Count -eq 0) { break }
@@ -244,6 +305,105 @@ jobs:
               Remove-Item -Path $dataDir -Recurse -Force -ErrorAction SilentlyContinue
             }
           }
+
+      - name: Pack manual server archive
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $outDir = Join-Path (Get-Location).Path "target\release-server-artifacts"
+          $manualStage = Join-Path $env:RUNNER_TEMP "manual-server-stage"
+          if (Test-Path $outDir) { Remove-Item -Recurse -Force $outDir }
+          if (Test-Path $manualStage) { Remove-Item -Recurse -Force $manualStage }
+          New-Item -ItemType Directory -Force -Path $outDir, $manualStage | Out-Null
+
+          Copy-Item "target\installer\patient-adt-server-setup.exe" -Destination (Join-Path $outDir "patient-adt-server-setup.exe")
+
+          $manualSources = @(
+            "target/release/patient-adt-server.exe",
+            "target/release/patient-adt-seed.exe",
+            "scripts/windows/setup-server.ps1",
+            "scripts/windows/install-server-service.ps1",
+            "scripts/windows/uninstall-server-service.ps1",
+            ".env.example"
+          )
+          foreach ($src in $manualSources) {
+            Copy-Item $src -Destination (Join-Path $manualStage (Split-Path -Leaf $src))
+          }
+          $manualChecksums = Get-ChildItem -Path $manualStage -File | Sort-Object Name | ForEach-Object {
+            $h = (Get-FileHash -Algorithm SHA256 -Path $_.FullName).Hash.ToLowerInvariant()
+            "$h  $($_.Name)"
+          }
+          $manualChecksums | Set-Content -Encoding ascii (Join-Path $manualStage "SHA256SUMS.txt")
+          Compress-Archive -Path "$manualStage\*" -DestinationPath (Join-Path $outDir "patient-adt-manual-server.zip") -CompressionLevel Optimal -Force
+
+      - name: Upload server release artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: server-artifacts
+          path: target/release-server-artifacts/*
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  build-client:
+    name: Build & sign Tauri v2 client installer (offline WebView2)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Verify version parity and read Rust channel
+        id: meta
+        shell: pwsh
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          $cargoToml = Get-Content -Raw Cargo.toml
+          if ($cargoToml -notmatch '(?m)^\[workspace\.package\][\s\S]*?^version\s*=\s*"([^"]+)"') {
+            throw "Could not read workspace.package.version from Cargo.toml"
+          }
+          $cargoVer = $Matches[1]
+
+          $pkgVer = (Get-Content -Raw apps/client/package.json | ConvertFrom-Json).version
+          $tauriVer = (Get-Content -Raw apps/client/src-tauri/tauri.conf.json | ConvertFrom-Json).version
+
+          if ($cargoVer -ne $pkgVer -or $cargoVer -ne $tauriVer) {
+            throw "Version mismatch: Cargo.toml=$cargoVer, package.json=$pkgVer, tauri.conf.json=$tauriVer"
+          }
+
+          $expectedTag = "v$cargoVer"
+          if ($env:EVENT_NAME -eq "push" -and $env:REF_NAME -ne $expectedTag) {
+            throw "Git tag '$env:REF_NAME' does not match manifest version '$expectedTag'"
+          }
+
+          $tc = Get-Content -Raw rust-toolchain.toml
+          if ($tc -notmatch '(?m)^channel\s*=\s*"([^"]+)"') {
+            throw "Could not read channel from rust-toolchain.toml"
+          }
+
+          "version=$cargoVer" >> $env:GITHUB_OUTPUT
+          "tag=$expectedTag" >> $env:GITHUB_OUTPUT
+          "rust_channel=$($Matches[1])" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/client/package-lock.json
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: ${{ steps.meta.outputs.rust_channel }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: "release-client-win"
+
+      - name: Install frontend dependencies
+        working-directory: apps/client
+        run: npm ci
 
       - name: Build and sign Tauri v2 client updater bundles (includes offline WebView2)
         uses: tauri-apps/tauri-action@v1
@@ -292,126 +452,107 @@ jobs:
           releaseAssetNamePattern: "patient-adt_[version]_[arch][setup][ext]"
           generateReleaseNotes: true
 
-      - name: Package unified Windows bundle, manual server zip, fix latest.json URLs, and publish release
-        shell: pwsh
+  publish-release:
+    name: Pack unified bundle, finalize latest.json, and publish release
+    needs: [build-server, build-client]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download server artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: server-artifacts
+          path: /tmp/server-artifacts
+
+      - name: Pack unified Windows bundle, rewrite latest.json URLs, and publish release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ steps.meta.outputs.tag }}
-          VERSION: ${{ steps.meta.outputs.version }}
+          TAG: ${{ needs.build-server.outputs.tag }}
           REPO: ${{ github.repository }}
         run: |
-          $ErrorActionPreference = "Stop"
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, re, subprocess, zipfile
 
-          $releaseJson = gh release view $env:TAG --json assets | ConvertFrom-Json
-          $clientAsset = $releaseJson.assets | Where-Object { $_.name -match '^patient-adt_.*setup\.exe$' } | Select-Object -First 1
-          if (-not $clientAsset) {
-            throw "Could not find uploaded client setup EXE in release $env:TAG"
-          }
+          tag = os.environ["TAG"]
+          repo = os.environ["REPO"]
+          work = pathlib.Path("/tmp/release-packages")
+          work.mkdir(parents=True, exist_ok=True)
+          srv_dir = pathlib.Path("/tmp/server-artifacts")
 
-          $workDir = Join-Path $env:RUNNER_TEMP "release-packages"
-          if (Test-Path $workDir) { Remove-Item -Recurse -Force $workDir }
-          New-Item -ItemType Directory -Force -Path $workDir | Out-Null
-
-          # Reuse locally built NSIS setup EXE when present (avoids downloading ~290 MB back from GitHub).
-          $localClientExe = Get-ChildItem -Path "target\release\bundle\nsis" -Filter "*setup.exe" -ErrorAction SilentlyContinue |
-            Sort-Object LastWriteTime -Descending | Select-Object -First 1
-          $clientExePath = Join-Path $workDir $clientAsset.name
-          if ($localClientExe) {
-            Write-Host "Reusing locally built client installer: $($localClientExe.FullName)"
-            Copy-Item -Path $localClientExe.FullName -Destination $clientExePath -Force
-          } else {
-            Write-Host "Local NSIS bundle not found; downloading $($clientAsset.name) from release..."
-            gh release download $env:TAG -p $clientAsset.name -D $workDir --clobber
-          }
-          $serverSetupPath = "target/installer/patient-adt-server-setup.exe"
-
-          # 1) Build unified single-click hospital bundle ZIP (NoCompression since both EXEs are already LZMA-packed).
-          $bundleStage = Join-Path $workDir "bundle-stage"
-          New-Item -ItemType Directory -Force -Path $bundleStage | Out-Null
-          Copy-Item $serverSetupPath -Destination (Join-Path $bundleStage "patient-adt-server-setup.exe")
-          Copy-Item $clientExePath -Destination (Join-Path $bundleStage $clientAsset.name)
-
-          $readmeLines = @(
-            "دخول وخروج المرضى (patient-adt) - الإصدار $($env:TAG)",
-            "==========================================================",
-            "",
-            "1) على الجهاز الرئيسي فقط: شغّل ملف patient-adt-server-setup.exe (يتثبّت بصمت دون إنترنت).",
-            "2) على كل جهاز استقبال/طوارئ: شغّل ملف $($clientAsset.name).",
-            "3) افتح تطبيق «دخول وخروج المرضى» وأكمل معالج الإعداد الأولي (اسم المستشفى وحساب مدير النظام).",
-            "",
-            "ملاحظة: إن ظهرت رسالة حماية Windows عند أول تشغيل، اضغط More info ثم Run anyway.",
-            "سجل تثبيت الخادم (عند الحاجة): C:\ProgramData\patient-adt\logs\setup.log"
+          raw = subprocess.check_output(
+              ["gh", "release", "view", tag, "--repo", repo, "--json", "assets"],
+              text=True,
           )
-          [System.IO.File]::WriteAllLines(
-            (Join-Path $bundleStage "README-AR.txt"),
-            $readmeLines,
-            [System.Text.UTF8Encoding]::new($true)
+          assets = json.loads(raw)["assets"]
+          client_asset = next(
+              (a for a in assets if re.match(r"^patient-adt_.*setup\.exe$", a["name"], re.I)),
+              None,
+          )
+          if not client_asset:
+              raise RuntimeError(f"Client setup EXE not found in draft release {tag}")
+          client_name = client_asset["name"]
+
+          subprocess.check_call(
+              ["gh", "release", "download", tag, "--repo", repo, "-p", client_name, "-p", "latest.json", "-D", str(work), "--clobber"]
           )
 
-          $bundleChecksums = @(
-            "patient-adt-server-setup.exe",
-            $clientAsset.name
-          ) | ForEach-Object {
-            $h = (Get-FileHash -Algorithm SHA256 -Path (Join-Path $bundleStage $_)).Hash.ToLowerInvariant()
-            "$h  $_"
-          }
-          $bundleChecksums | Set-Content -Encoding ascii (Join-Path $bundleStage "SHA256SUMS.txt")
+          server_setup = srv_dir / "patient-adt-server-setup.exe"
+          manual_zip = srv_dir / "patient-adt-manual-server.zip"
+          client_exe = work / client_name
+          manifest_path = work / "latest.json"
 
-          $bundleZip = Join-Path $workDir "patient-adt-$($env:TAG)-windows-bundle.zip"
-          Compress-Archive -Path "$bundleStage\*" -DestinationPath $bundleZip -CompressionLevel NoCompression -Force
+          def sha256(path: pathlib.Path) -> str:
+              h = hashlib.sha256()
+              with path.open("rb") as f:
+                  for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                      h.update(chunk)
+              return h.hexdigest()
 
-          # 2) Pack loose IT-admin server binaries & scripts into ONE zip to keep GitHub Release assets clean.
-          $manualStage = Join-Path $workDir "manual-server-stage"
-          New-Item -ItemType Directory -Force -Path $manualStage | Out-Null
-          $manualSources = @(
-            "target/release/patient-adt-server.exe",
-            "target/release/patient-adt-seed.exe",
-            "scripts/windows/setup-server.ps1",
-            "scripts/windows/install-server-service.ps1",
-            "scripts/windows/uninstall-server-service.ps1",
-            ".env.example"
+          readme_lines = [
+              f"دخول وخروج المرضى (patient-adt) - الإصدار {tag}",
+              "==========================================================",
+              "",
+              "1) على الجهاز الرئيسي فقط: شغّل ملف patient-adt-server-setup.exe (يتثبّت بصمت دون إنترنت).",
+              f"2) على كل جهاز استقبال/طوارئ: شغّل ملف {client_name}.",
+              "3) افتح تطبيق «دخول وخروج المرضى» وأكمل معالج الإعداد الأولي (اسم المستشفى وحساب مدير النظام).",
+              "",
+              "ملاحظة: إن ظهرت رسالة حماية Windows عند أول تشغيل، اضغط More info ثم Run anyway.",
+              r"سجل تثبيت الخادم (عند الحاجة): C:\ProgramData\patient-adt\logs\setup.log",
+              "",
+          ]
+          readme_bytes = ("\r\n".join(readme_lines)).encode("utf-8-sig")
+          checksums_text = (
+              f"{sha256(server_setup)}  patient-adt-server-setup.exe\r\n"
+              f"{sha256(client_exe)}  {client_name}\r\n"
           )
-          foreach ($src in $manualSources) {
-            Copy-Item $src -Destination (Join-Path $manualStage (Split-Path -Leaf $src))
-          }
-          $manualChecksums = Get-ChildItem -Path $manualStage -File | Sort-Object Name | ForEach-Object {
-            $h = (Get-FileHash -Algorithm SHA256 -Path $_.FullName).Hash.ToLowerInvariant()
-            "$h  $($_.Name)"
-          }
-          $manualChecksums | Set-Content -Encoding ascii (Join-Path $manualStage "SHA256SUMS.txt")
 
-          $manualZip = Join-Path $workDir "patient-adt-manual-server.zip"
-          Compress-Archive -Path "$manualStage\*" -DestinationPath $manualZip -CompressionLevel Optimal -Force
+          bundle_zip = work / f"patient-adt-{tag}-windows-bundle.zip"
+          # Both EXEs are already LZMA-compressed; ZIP_STORED packs in ~1s with zero wasted CPU.
+          with zipfile.ZipFile(bundle_zip, "w", compression=zipfile.ZIP_STORED, allowZip64=True) as zf:
+              zf.write(server_setup, arcname="patient-adt-server-setup.exe")
+              zf.write(client_exe, arcname=client_name)
+              zf.writestr("README-AR.txt", readme_bytes)
+              zf.writestr("SHA256SUMS.txt", checksums_text.encode("ascii"))
 
-          # Upload only clean top-level assets (6 total including tauri-action client EXE, .sig, and latest.json).
-          gh release upload $env:TAG $bundleZip $serverSetupPath $manualZip --clobber
+          canonical_url = f"https://github.com/{repo}/releases/download/{tag}/{client_name}"
+          manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+          manifest["notes"] = f"دخول وخروج المرضى {tag}"
+          for entry in manifest.get("platforms", {}).values():
+              entry["url"] = canonical_url
+          manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
 
-          # Replace draft-only api.github.com asset URLs in latest.json with canonical public download URLs
-          # so both online clients and offline LAN rewriting (which extracts the filename) work reliably.
-          $canonicalUrl = "https://github.com/$env:REPO/releases/download/$env:TAG/$($clientAsset.name)"
-          $manifestDir = Join-Path $workDir "manifest-fix"
-          New-Item -ItemType Directory -Force -Path $manifestDir | Out-Null
-          gh release download $env:TAG -p "latest.json" -D $manifestDir --clobber
-
-          $manifestPath = Join-Path $manifestDir "latest.json"
-          if (-not (Test-Path $manifestPath)) {
-            throw "latest.json not found in release $env:TAG"
-          }
-          $manifest = Get-Content -Raw -Encoding utf8 $manifestPath | ConvertFrom-Json
-          $manifest.notes = "دخول وخروج المرضى $($env:TAG)"
-          foreach ($prop in $manifest.platforms.PSObject.Properties) {
-            $prop.Value.url = $canonicalUrl
-          }
-          $manifestJson = $manifest | ConvertTo-Json -Depth 10
-          [System.IO.File]::WriteAllText($manifestPath, $manifestJson, [System.Text.UTF8Encoding]::new($false))
-          gh release upload $env:TAG $manifestPath --clobber
-
-          # Atomically publish only after every bundle, installer, signature, and manifest asset is attached.
-          gh release edit $env:TAG --draft=false --latest
+          subprocess.check_call(
+              ["gh", "release", "upload", tag, "--repo", repo, str(bundle_zip), str(server_setup), str(manual_zip), str(manifest_path), "--clobber"]
+          )
+          subprocess.check_call(
+              ["gh", "release", "edit", tag, "--repo", repo, "--draft=false", "--latest"]
+          )
+          PY
 
   update-pages:
     name: Sync and deploy official download page (gh-pages)
-    needs: release-windows
+    needs: [build-server, publish-release]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -439,7 +580,7 @@ jobs:
       - name: Generate release.json and stamp static fallback values
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ needs.release-windows.outputs.tag }}
+          TAG: ${{ needs.build-server.outputs.tag }}
           REPO: ${{ github.repository }}
         run: |
           gh release view "$TAG" --repo "$REPO" --json tagName,url,publishedAt,assets > /tmp/release.json
@@ -454,7 +595,7 @@ jobs:
           if git diff --staged --quiet; then
             echo "No gh-pages changes to commit."
           else
-            git commit -m "chore(pages): sync release metadata for ${{ needs.release-windows.outputs.tag }}"
+            git commit -m "chore(pages): sync release metadata for ${{ needs.build-server.outputs.tag }}"
             git push origin gh-pages
           fi
 

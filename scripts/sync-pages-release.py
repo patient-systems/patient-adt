@@ -136,7 +136,6 @@ def stamp_index_html(html_text: str, manifest: dict) -> str:
     server_size = format_size(server["size"])
 
     html_text = set_tag_href(html_text, "hero-download-btn", hero_primary["url"])
-    html_text = set_tag_href(html_text, "hero-server-link", server["url"])
     html_text = set_tag_href(html_text, "server-download-btn", server["url"])
     html_text = set_tag_href(html_text, "client-download-btn", client["url"])
 
@@ -185,6 +184,7 @@ def stamp_index_html(html_text: str, manifest: dict) -> str:
         f'تحميل تطبيق الاستقبال فقط (<bdi dir="ltr">{html.escape(client_size)}</bdi>)' if client_size else "تحميل تطبيق الاستقبال فقط",
     )
     html_text = set_tag_inner(html_text, "bdi", "preview-server-version", html.escape(tag))
+    html_text = set_tag_inner(html_text, "bdi", "preview-status-version", html.escape(tag))
 
     return html_text
 

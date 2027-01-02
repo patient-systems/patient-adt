@@ -38,10 +38,23 @@ $OkFlagFile = Join-Path $DataDir "logs\setup-ok.flag"
 # Always clear any prior success marker at the start so upgrades never report stale success.
 Remove-Item -Path $OkFlagFile -Force -ErrorAction SilentlyContinue
 
+function Append-SetupLogLines([string[]]$Lines) {
+    if ($null -eq $Lines -or $Lines.Count -eq 0) { return }
+    $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+    for ($attempt = 0; $attempt -lt 5; $attempt++) {
+        try {
+            [System.IO.File]::AppendAllLines($LogFile, $Lines, $utf8NoBom)
+            return
+        } catch [System.IO.IOException] {
+            if ($attempt -eq 4) { throw }
+            Start-Sleep -Milliseconds 100
+        }
+    }
+}
+
 function Write-SetupLog([string]$Message) {
     $ts = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
-    $line = "[$ts] $Message"
-    Add-Content -Path $LogFile -Value $line -Encoding utf8
+    Append-SetupLogLines @("[$ts] $Message")
 }
 
 function Invoke-NativeLogged {
@@ -69,7 +82,7 @@ function Invoke-NativeLogged {
             }
         }
         if ($lines.Count -gt 0) {
-            [System.IO.File]::AppendAllLines($LogFile, $lines, [System.Text.UTF8Encoding]::new($false))
+            Append-SetupLogLines $lines.ToArray()
         }
     }
 
@@ -189,8 +202,13 @@ function Get-OrCreateSecret([string]$Path, [int]$Length = 28) {
     return $secret
 }
 
-function Wait-PgReady([string]$PsqlExe, [int]$Port, [string]$User, [string]$Password, [int]$TimeoutSeconds = 40) {
+function Wait-PgReady([string]$PsqlExe, [int]$Port, [string]$User, [string]$Password, [int]$TimeoutSeconds = 45) {
     for ($i = 0; $i -lt $TimeoutSeconds; $i++) {
+        $svc = Get-Service -Name $DbServiceName -ErrorAction SilentlyContinue
+        if (-not $svc -or $svc.Status -ne "Running") {
+            $state = if ($svc) { $svc.Status } else { "missing" }
+            throw "PostgreSQL service '$DbServiceName' stopped unexpectedly (state=$state)."
+        }
         $res = Invoke-Psql -PsqlExe $PsqlExe -Arguments @(
             "-h", "127.0.0.1", "-p", "$Port", "-U", $User, "-d", "postgres", "-tAc", "SELECT 1;"
         ) -Password $Password -QuietFailure
@@ -233,7 +251,11 @@ try {
     if (-not (Test-Path $VcDll)) {
         if ($VcRedistExe -and (Test-Path $VcRedistExe)) {
             Write-SetupLog "Installing Microsoft VC++ Redistributable x64 silently..."
-            $vcProc = Start-Process -FilePath $VcRedistExe -ArgumentList "/install", "/quiet", "/norestart" -Wait -PassThru -WindowStyle Hidden
+            $vcProc = Start-Process -FilePath $VcRedistExe -ArgumentList "/install", "/quiet", "/norestart" -PassThru -WindowStyle Hidden
+            if (-not $vcProc.WaitForExit(180000)) {
+                & taskkill.exe /F /T /PID $vcProc.Id 2>$null | Out-Null
+                throw "VC++ Redistributable timed out after 180 seconds."
+            }
             if ($vcProc.ExitCode -notin @(0, 1638, 3010)) {
                 throw "VC++ Redistributable exited with code $($vcProc.ExitCode)."
             }
@@ -256,6 +278,7 @@ try {
 
     # Allow folder-only traverse (no inheritance to secret files) for NETWORK SERVICE
     # and the current user (required when initdb.exe drops BUILTIN\Administrators via CreateRestrictedToken).
+    Write-SetupLog "Applying DataDir and pgsql runtime ACLs..."
     $traverseArgs = @($DataDir, "/grant", "*${NetSvcSid}:(X)")
     if ($CurrentUserSid -notin @($SystemSid, $NetSvcSid)) {
         $traverseArgs += "*${CurrentUserSid}:(RX)"
@@ -367,6 +390,7 @@ log_truncate_on_rotation = on
     }
 
     # Ensure NETWORK SERVICE (S-1-5-20) has full control over every file in pgdata after initdb/upgrade.
+    Write-SetupLog "Granting NETWORK SERVICE access to pgdata..."
     [void](Invoke-NativeLogged -FilePath "icacls.exe" -Arguments @(
         $PgDataDir, "/grant", "*${NetSvcSid}:(OI)(CI)F", "/T", "/Q"
     ) -Label "icacls pgdata NETWORK SERVICE")
@@ -465,6 +489,7 @@ log_truncate_on_rotation = on
     }
 
     # 7. Register auto-restarting patient-adt-server Windows Service (dependent on DB service) + LocalSubnet Firewall.
+    Write-SetupLog "Installing Windows Service '$ServiceName' and LocalSubnet firewall rules..."
     [void](Invoke-NativeLogged -FilePath "powershell.exe" -Arguments @(
         "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
         "-File", $ServiceScript,
@@ -477,6 +502,7 @@ log_truncate_on_rotation = on
     ) -Label "install-server-service.ps1")
 
     # 8. Verify GET /api/v1/health responds cleanly with DB connected.
+    Write-SetupLog "Checking /api/v1/health on 127.0.0.1:$HttpPort..."
     $healthy = $false
     $lastHealthErr = ""
     for ($i = 0; $i -lt 30; $i++) {
@@ -510,31 +536,36 @@ log_truncate_on_rotation = on
         $ErrorActionPreference = "Continue"
         try {
             $aclDump = & icacls.exe $PgDataDir 2>&1
-            foreach ($line in @($aclDump)) {
-                Add-Content -Path $LogFile -Value "ACL: $($line.ToString())" -Encoding utf8
-            }
+            $aclLines = @($aclDump | ForEach-Object { "ACL: $($_.ToString())" })
+            Append-SetupLogLines $aclLines
+        } catch {
+            Write-SetupLog "WARNING: failed to dump pgdata ACL: $($_.Exception.Message)"
         } finally {
             $ErrorActionPreference = $prevPref
         }
         $pgLogDir = Join-Path $PgDataDir "log"
         if (Test-Path $pgLogDir) {
-            $latestPgLog = Get-ChildItem -Path $pgLogDir -File | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-            if ($latestPgLog) {
-                Add-Content -Path $LogFile -Value "--- Tail of $($latestPgLog.Name) ---" -Encoding utf8
-                Get-Content -Path $latestPgLog.FullName -Tail 30 | ForEach-Object {
-                    Add-Content -Path $LogFile -Value $_ -Encoding utf8
+            try {
+                $latestPgLog = Get-ChildItem -Path $pgLogDir -File | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+                if ($latestPgLog) {
+                    $tail = @("--- Tail of $($latestPgLog.Name) ---") + @(Get-Content -Path $latestPgLog.FullName -Tail 30)
+                    Append-SetupLogLines $tail
                 }
+            } catch {
+                Write-SetupLog "WARNING: failed to tail PostgreSQL log: $($_.Exception.Message)"
             }
         }
     }
     $srvLogDir = Join-Path $DataDir "logs"
-    $latestSrvLog = Get-ChildItem -Path $srvLogDir -Filter "patient-adt-server.log*" -File -ErrorAction SilentlyContinue |
-        Sort-Object LastWriteTime -Descending | Select-Object -First 1
-    if ($latestSrvLog) {
-        Add-Content -Path $LogFile -Value "--- Tail of $($latestSrvLog.Name) ---" -Encoding utf8
-        Get-Content -Path $latestSrvLog.FullName -Tail 30 | ForEach-Object {
-            Add-Content -Path $LogFile -Value $_ -Encoding utf8
+    try {
+        $latestSrvLog = Get-ChildItem -Path $srvLogDir -Filter "patient-adt-server.log*" -File -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+        if ($latestSrvLog) {
+            $tail = @("--- Tail of $($latestSrvLog.Name) ---") + @(Get-Content -Path $latestSrvLog.FullName -Tail 30)
+            Append-SetupLogLines $tail
         }
+    } catch {
+        Write-SetupLog "WARNING: failed to tail server log: $($_.Exception.Message)"
     }
     exit 1
 }
