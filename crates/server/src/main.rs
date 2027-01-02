@@ -82,6 +82,7 @@ async fn run_server_async(
     );
 
     let pool = PgPoolOptions::new()
+        .min_connections(2)
         .max_connections(20)
         .acquire_timeout(Duration::from_secs(10))
         .after_connect(|conn, _meta| {

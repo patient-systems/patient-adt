@@ -136,12 +136,24 @@ export function RegistrationTab({
     useState<AdmissionDto | null>(null);
 
   const searchTimerRef = useRef<number | null>(null);
+  const draftTimerRef = useRef<number | null>(null);
+  const pendingDraftRef = useRef<ReturnType<typeof loadRegistrationDraft>>(null);
   const lastSaveTriggerRef = useRef(saveTrigger);
   const lastResetTriggerRef = useRef(resetTrigger);
 
   useEffect(() => {
+    const flushPendingDraft = () => {
+      if (pendingDraftRef.current) {
+        saveRegistrationDraft(pendingDraftRef.current);
+        pendingDraftRef.current = null;
+      }
+    };
+    window.addEventListener("pagehide", flushPendingDraft);
     return () => {
+      window.removeEventListener("pagehide", flushPendingDraft);
       if (searchTimerRef.current) window.clearTimeout(searchTimerRef.current);
+      if (draftTimerRef.current) window.clearTimeout(draftTimerRef.current);
+      flushPendingDraft();
     };
   }, []);
 
@@ -173,8 +185,15 @@ export function RegistrationTab({
       savedAt: new Date().toISOString(),
     };
     if (hasMeaningfulDraftContent(draft)) {
-      saveRegistrationDraft(draft);
-      setDraftSavedAt(draft.savedAt);
+      pendingDraftRef.current = draft;
+      if (draftTimerRef.current) window.clearTimeout(draftTimerRef.current);
+      draftTimerRef.current = window.setTimeout(() => {
+        if (pendingDraftRef.current) {
+          saveRegistrationDraft(pendingDraftRef.current);
+          setDraftSavedAt(pendingDraftRef.current.savedAt);
+          pendingDraftRef.current = null;
+        }
+      }, 300);
     }
   }, [
     isEditMode,
@@ -197,6 +216,8 @@ export function RegistrationTab({
 
   const handleReset = useCallback(() => {
     if (isEditMode) return;
+    if (draftTimerRef.current) window.clearTimeout(draftTimerRef.current);
+    pendingDraftRef.current = null;
     clearRegistrationDraft();
     setIdempotencyKey(createIdempotencyKey());
     setExistingPatientId(null);
@@ -395,6 +416,8 @@ export function RegistrationTab({
           { ...payload, allow_duplicate_open_admission: allowDuplicateConfirm },
           idempotencyKey,
         );
+        if (draftTimerRef.current) window.clearTimeout(draftTimerRef.current);
+        pendingDraftRef.current = null;
         clearRegistrationDraft();
         setDraftSavedAt(null);
         onSaved(saved);

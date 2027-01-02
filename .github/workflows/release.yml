@@ -9,10 +9,18 @@ on:
 permissions:
   contents: write
 
+env:
+  CARGO_INCREMENTAL: 0
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   release-windows:
     name: Build & sign offline Windows server and client installers
     runs-on: windows-latest
+    timeout-minutes: 45
     outputs:
       tag: ${{ steps.meta.outputs.tag }}
     steps:
@@ -106,9 +114,14 @@ jobs:
             throw "Downloaded PostgreSQL binaries ZIP looks truncated."
           }
 
-          $pgExtract = Join-Path $env:RUNNER_TEMP "pg-extract"
+          $pgExtract = Join-Path (Get-Location).Path "target\pg-extract"
           if (Test-Path $pgExtract) { Remove-Item -Recurse -Force $pgExtract }
-          Expand-Archive -Path $pgZipOut -DestinationPath $pgExtract -Force
+          New-Item -ItemType Directory -Path $pgExtract -Force | Out-Null
+          # Use Windows built-in bsdtar for much faster ZIP extraction than Expand-Archive.
+          tar.exe -xf $pgZipOut -C $pgExtract
+          if ($LASTEXITCODE -ne 0) {
+            Expand-Archive -Path $pgZipOut -DestinationPath $pgExtract -Force
+          }
 
           # Trim out pgAdmin 4, StackBuilder, docs, headers, and debug symbols — keep only core runtime.
           $pgPortable = Join-Path (Get-Location).Path "target\pgsql-portable"
@@ -118,8 +131,9 @@ jobs:
           foreach ($folder in @("bin", "lib", "share")) {
             $src = Join-Path $pgExtract "pgsql\$folder"
             if (-not (Test-Path $src)) { throw "Expected folder missing in PostgreSQL archive: $src" }
-            Copy-Item -Path $src -Destination (Join-Path $pgPortable $folder) -Recurse -Force
+            Move-Item -Path $src -Destination (Join-Path $pgPortable $folder) -Force
           }
+          Remove-Item -Recurse -Force $pgExtract
 
           foreach ($required in @("initdb.exe", "pg_ctl.exe", "psql.exe", "pg_dump.exe", "pg_restore.exe")) {
             $p = Join-Path $pgPortable "bin\$required"
@@ -298,9 +312,17 @@ jobs:
           if (Test-Path $workDir) { Remove-Item -Recurse -Force $workDir }
           New-Item -ItemType Directory -Force -Path $workDir | Out-Null
 
-          # Download client setup EXE so we can include it inside the unified offline ZIP bundle.
-          gh release download $env:TAG -p $clientAsset.name -D $workDir --clobber
+          # Reuse locally built NSIS setup EXE when present (avoids downloading ~290 MB back from GitHub).
+          $localClientExe = Get-ChildItem -Path "target\release\bundle\nsis" -Filter "*setup.exe" -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
           $clientExePath = Join-Path $workDir $clientAsset.name
+          if ($localClientExe) {
+            Write-Host "Reusing locally built client installer: $($localClientExe.FullName)"
+            Copy-Item -Path $localClientExe.FullName -Destination $clientExePath -Force
+          } else {
+            Write-Host "Local NSIS bundle not found; downloading $($clientAsset.name) from release..."
+            gh release download $env:TAG -p $clientAsset.name -D $workDir --clobber
+          }
           $serverSetupPath = "target/installer/patient-adt-server-setup.exe"
 
           # 1) Build unified single-click hospital bundle ZIP (NoCompression since both EXEs are already LZMA-packed).
@@ -391,6 +413,7 @@ jobs:
     name: Sync and deploy official download page (gh-pages)
     needs: release-windows
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
       pages: write

@@ -49,20 +49,20 @@ pub async fn list_admissions(
         .and_then(|d| d.next_day())
         .map(|d| d.midnight().assume_utc());
 
-    let (items, total) = admission_repo::list_admissions(
-        pool,
-        search_pattern.as_deref(),
-        status_filter,
-        query.today_only,
-        from_utc,
-        to_utc_exclusive,
-        include_archived,
-        page,
-        page_size,
-    )
-    .await?;
-
-    let counters = admission_repo::fetch_summary_counters(pool).await?;
+    let ((items, total), counters) = tokio::try_join!(
+        admission_repo::list_admissions(
+            pool,
+            search_pattern.as_deref(),
+            status_filter,
+            query.today_only,
+            from_utc,
+            to_utc_exclusive,
+            include_archived,
+            page,
+            page_size,
+        ),
+        admission_repo::fetch_summary_counters(pool),
+    )?;
 
     Ok(PaginatedAdmissionsResponse {
         items,

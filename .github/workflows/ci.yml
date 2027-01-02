@@ -7,11 +7,17 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   rust-check-linux:
     name: Rust fmt, clippy, and tests (Linux)
     runs-on: ubuntu-22.04
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
 
@@ -58,6 +64,7 @@ jobs:
   rust-check-windows:
     name: Rust compile check (Windows target)
     runs-on: windows-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
 
@@ -82,6 +89,7 @@ jobs:
   frontend-check:
     name: Frontend typecheck and build
     runs-on: ubuntu-22.04
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: apps/client

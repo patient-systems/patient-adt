@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { WifiOff } from "lucide-react";
 import { AppHeader } from "./components/AppHeader";
-import { AdminTab } from "./components/AdminTab";
 import { ChangePasswordModal } from "./components/ChangePasswordModal";
+
+const AdminTab = lazy(() =>
+  import("./components/AdminTab").then((m) => ({ default: m.AdminTab })),
+);
 import { FirstRunSetupScreen } from "./components/FirstRunSetupScreen";
 import { HomeTab } from "./components/HomeTab";
 import { LoginScreen } from "./components/LoginScreen";
@@ -533,22 +536,24 @@ export function App() {
 
           {user.role === "admin" && (
             <div style={{ display: activeTabId === "admin" ? "block" : "none" }}>
-              <AdminTab
-                api={api}
-                onSettingsUpdated={(updated) => {
-                  setAppSettings(updated);
-                  setConnection((prev) =>
-                    prev ? { ...prev, hospitalName: updated.hospital_name } : prev,
-                  );
-                }}
-                onMasterDataChanged={loadWorkspaceBootstrap}
-                onOpenArchivedView={() => {
-                  setArchivedTrigger((n) => n + 1);
-                  setActiveTabId("home");
-                  setHomeRefreshCounter((n) => n + 1);
-                }}
-                onNotify={notify}
-              />
+              <Suspense fallback={<div className="empty-state">جاري تحميل إعدادات النظام...</div>}>
+                <AdminTab
+                  api={api}
+                  onSettingsUpdated={(updated) => {
+                    setAppSettings(updated);
+                    setConnection((prev) =>
+                      prev ? { ...prev, hospitalName: updated.hospital_name } : prev,
+                    );
+                  }}
+                  onMasterDataChanged={loadWorkspaceBootstrap}
+                  onOpenArchivedView={() => {
+                    setArchivedTrigger((n) => n + 1);
+                    setActiveTabId("home");
+                    setHomeRefreshCounter((n) => n + 1);
+                  }}
+                  onNotify={notify}
+                />
+              </Suspense>
             </div>
           )}
         </main>

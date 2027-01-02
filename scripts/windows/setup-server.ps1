@@ -61,11 +61,15 @@ function Invoke-NativeLogged {
     }
 
     if ($null -ne $output) {
+        $lines = New-Object System.Collections.Generic.List[string]
         foreach ($entry in @($output)) {
             $text = $entry.ToString()
             if ($text.Length -gt 0) {
-                Add-Content -Path $LogFile -Value $text -Encoding utf8
+                $lines.Add($text)
             }
+        }
+        if ($lines.Count -gt 0) {
+            [System.IO.File]::AppendAllLines($LogFile, $lines, [System.Text.UTF8Encoding]::new($false))
         }
     }
 
