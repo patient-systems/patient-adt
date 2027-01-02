@@ -24,8 +24,8 @@ export interface RegistrationDraft {
 export function saveRegistrationDraft(draft: RegistrationDraft): void {
   try {
     localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
-  } catch {
-    // Ignore storage quota errors silently.
+  } catch (err) {
+    console.warn("Failed to persist registration draft locally:", err);
   }
 }
 
@@ -53,7 +53,8 @@ export function loadRegistrationDraft(): RegistrationDraft | null {
       idempotencyKey: parsed.idempotencyKey,
       savedAt: parsed.savedAt ?? new Date().toISOString(),
     };
-  } catch {
+  } catch (err) {
+    console.warn("Failed to load registration draft:", err);
     return null;
   }
 }
@@ -61,8 +62,8 @@ export function loadRegistrationDraft(): RegistrationDraft | null {
 export function clearRegistrationDraft(): void {
   try {
     localStorage.removeItem(DRAFT_KEY);
-  } catch {
-    // Ignore.
+  } catch (err) {
+    console.warn("Failed to clear registration draft:", err);
   }
 }
 

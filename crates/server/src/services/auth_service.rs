@@ -308,23 +308,8 @@ pub async fn update_user(
 ) -> AppResult<UserSummary> {
     let full_name = normalize_required_text(&req.full_name, 120).map_err(AppError::validation)?;
 
-    let existing = auth_repo::find_user_by_id(pool, target_id)
-        .await?
-        .ok_or_else(|| AppError::not_found("المستخدم غير موجود."))?;
-
     if actor_id == target_id && !req.is_active {
         return Err(AppError::validation("لا يمكنك تعطيل حسابك الحالي."));
-    }
-
-    let was_active_admin = existing.role == UserRole::Admin.as_db_str() && existing.is_active;
-    let will_be_active_admin = req.role == UserRole::Admin && req.is_active;
-    if was_active_admin && !will_be_active_admin {
-        let active_admins = auth_repo::count_active_admins(pool).await?;
-        if active_admins <= 1 {
-            return Err(AppError::validation(
-                "يجب الإبقاء على حساب مسؤول نظام نشط واحد على الأقل.",
-            ));
-        }
     }
 
     let new_password_hash = if let Some(raw_pw) = req.reset_password.filter(|s| !s.is_empty()) {
@@ -338,8 +323,29 @@ pub async fn update_user(
         None
     };
 
-    let updated = auth_repo::update_user(
-        pool,
+    let mut tx = pool.begin().await?;
+    // Serialize admin-role / deactivation checks so concurrent updates cannot leave zero active admins.
+    sqlx::query("SELECT pg_advisory_xact_lock(72819406)")
+        .execute(&mut *tx)
+        .await?;
+
+    let existing = auth_repo::find_user_by_id_tx(&mut tx, target_id)
+        .await?
+        .ok_or_else(|| AppError::not_found("المستخدم غير موجود."))?;
+
+    let was_active_admin = existing.role == UserRole::Admin.as_db_str() && existing.is_active;
+    let will_be_active_admin = req.role == UserRole::Admin && req.is_active;
+    if was_active_admin && !will_be_active_admin {
+        let active_admins = auth_repo::count_active_admins_tx(&mut tx).await?;
+        if active_admins <= 1 {
+            return Err(AppError::validation(
+                "يجب الإبقاء على حساب مسؤول نظام نشط واحد على الأقل.",
+            ));
+        }
+    }
+
+    let updated = auth_repo::update_user_tx(
+        &mut tx,
         target_id,
         &full_name,
         req.role,
@@ -350,9 +356,10 @@ pub async fn update_user(
     .ok_or_else(|| AppError::not_found("المستخدم غير موجود."))?;
 
     if !req.is_active || new_password_hash.is_some() {
-        auth_repo::revoke_user_sessions(pool, target_id).await?;
+        auth_repo::revoke_user_sessions_tx(&mut tx, target_id).await?;
     }
 
+    tx.commit().await?;
     Ok(updated.to_summary())
 }
 

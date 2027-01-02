@@ -136,7 +136,10 @@ export function LinkedCodeNameField({
           }}
           onKeyDown={(e) => {
             if (e.key === "Escape") {
-              setOpen(false);
+              if (open) {
+                e.stopPropagation();
+                setOpen(false);
+              }
             } else if (e.key === "ArrowDown") {
               e.preventDefault();
               setOpen(true);

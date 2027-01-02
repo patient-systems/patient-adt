@@ -112,9 +112,13 @@ pub async fn quick_add_address(
     Json(req): Json<UpsertNamedMasterRequest>,
 ) -> AppResult<(StatusCode, Json<NamedMasterItem>)> {
     auth.ensure_password_updated()?;
-    let item =
-        master_data_service::create_named(&state.pool, MasterDataKind::Addresses, req).await?;
-    Ok((StatusCode::CREATED, Json(item)))
+    let (item, created) = master_data_service::quick_add_address(&state.pool, req).await?;
+    let status = if created {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
+    Ok((status, Json(item)))
 }
 
 pub async fn update_address(

@@ -64,6 +64,29 @@ export function AdminTab({
   const [newUserRole, setNewUserRole] = useState<UserRole>("staff");
   const [newUserPassword, setNewUserPassword] = useState("");
 
+  // Edit modals (master data & users)
+  const [editingCoded, setEditingCoded] = useState<{
+    kind: "departments" | "diagnoses";
+    id: string;
+    code: string;
+    name: string;
+    is_active: boolean;
+  } | null>(null);
+  const [editingNamed, setEditingNamed] = useState<{
+    kind: "admission-types" | "addresses";
+    id: string;
+    name: string;
+    is_active: boolean;
+  } | null>(null);
+  const [editingUser, setEditingUser] = useState<{
+    id: string;
+    username: string;
+    full_name: string;
+    role: UserRole;
+    is_active: boolean;
+    reset_password: string;
+  } | null>(null);
+
   const loadAll = useCallback(async () => {
     try {
       const [s, d, m, u] = await Promise.all([
@@ -90,6 +113,19 @@ export function AdminTab({
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    if (!editingCoded && !editingNamed && !editingUser) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape" && !busy) {
+        setEditingCoded(null);
+        setEditingNamed(null);
+        setEditingUser(null);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [editingCoded, editingNamed, editingUser, busy]);
 
   async function handleSaveSettings(e: React.FormEvent) {
     e.preventDefault();
@@ -128,7 +164,10 @@ export function AdminTab({
   }
 
   async function handleAddCoded(kind: "departments" | "diagnoses") {
-    if (!newCode.trim() || !newName.trim()) return;
+    if (!newCode.trim() || !newName.trim()) {
+      onNotify("يرجى إدخال الكود والاسم معًا.", true);
+      return;
+    }
     setBusy(true);
     try {
       await api.createCodedMaster(kind, {
@@ -147,10 +186,36 @@ export function AdminTab({
     }
   }
 
+  async function handleSaveCodedEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingCoded || busy) return;
+    if (!editingCoded.code.trim() || !editingCoded.name.trim()) {
+      onNotify("الكود والاسم مطلوبان.", true);
+      return;
+    }
+    setBusy(true);
+    try {
+      await api.updateCodedMaster(editingCoded.kind, editingCoded.id, {
+        code: editingCoded.code.trim(),
+        name: editingCoded.name.trim(),
+        is_active: editingCoded.is_active,
+      });
+      setEditingCoded(null);
+      await Promise.all([loadAll(), onMasterDataChanged()]);
+      onNotify("تم تحديث العنصر بنجاح.");
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "تعذر التحديث.", true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleToggleCoded(
     kind: "departments" | "diagnoses",
     item: CodedMasterItem,
   ) {
+    if (busy) return;
+    setBusy(true);
     try {
       await api.updateCodedMaster(kind, item.id, {
         code: item.code,
@@ -160,11 +225,16 @@ export function AdminTab({
       await Promise.all([loadAll(), onMasterDataChanged()]);
     } catch (err) {
       onNotify(err instanceof Error ? err.message : "تعذر التحديث.", true);
+    } finally {
+      setBusy(false);
     }
   }
 
   async function handleAddNamed(kind: "admission-types" | "addresses") {
-    if (!newName.trim()) return;
+    if (!newName.trim()) {
+      onNotify("يرجى إدخال الاسم أولًا.", true);
+      return;
+    }
     setBusy(true);
     try {
       await api.createNamedMaster(kind, {
@@ -181,10 +251,35 @@ export function AdminTab({
     }
   }
 
+  async function handleSaveNamedEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingNamed || busy) return;
+    if (!editingNamed.name.trim()) {
+      onNotify("الاسم مطلوب.", true);
+      return;
+    }
+    setBusy(true);
+    try {
+      await api.updateNamedMaster(editingNamed.kind, editingNamed.id, {
+        name: editingNamed.name.trim(),
+        is_active: editingNamed.is_active,
+      });
+      setEditingNamed(null);
+      await Promise.all([loadAll(), onMasterDataChanged()]);
+      onNotify("تم تحديث العنصر بنجاح.");
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "تعذر التحديث.", true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleToggleNamed(
     kind: "admission-types" | "addresses",
     item: NamedMasterItem,
   ) {
+    if (busy) return;
+    setBusy(true);
     try {
       await api.updateNamedMaster(kind, item.id, {
         name: item.name,
@@ -193,6 +288,8 @@ export function AdminTab({
       await Promise.all([loadAll(), onMasterDataChanged()]);
     } catch (err) {
       onNotify(err instanceof Error ? err.message : "تعذر التحديث.", true);
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -223,7 +320,38 @@ export function AdminTab({
     }
   }
 
+  async function handleSaveUserEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingUser || busy) return;
+    if (!editingUser.full_name.trim()) {
+      onNotify("الاسم الكامل مطلوب.", true);
+      return;
+    }
+    if (editingUser.reset_password && editingUser.reset_password.length < 8) {
+      onNotify("كلمة المرور الجديدة يجب أن لا تقل عن 8 أحرف.", true);
+      return;
+    }
+    setBusy(true);
+    try {
+      await api.updateUser(editingUser.id, {
+        full_name: editingUser.full_name.trim(),
+        role: editingUser.role,
+        is_active: editingUser.is_active,
+        reset_password: editingUser.reset_password || null,
+      });
+      setEditingUser(null);
+      await loadAll();
+      onNotify("تم تحديث بيانات المستخدم بنجاح.");
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "تعذر تحديث المستخدم.", true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleToggleUser(u: UserSummary) {
+    if (busy) return;
+    setBusy(true);
     try {
       await api.updateUser(u.id, {
         full_name: u.full_name,
@@ -233,6 +361,8 @@ export function AdminTab({
       await loadAll();
     } catch (err) {
       onNotify(err instanceof Error ? err.message : "تعذر تحديث المستخدم.", true);
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -570,13 +700,32 @@ export function AdminTab({
                         </span>
                       </td>
                       <td>
-                        <button
-                          type="button"
-                          className="btn btn-sm"
-                          onClick={() => void handleToggleCoded(section, item)}
-                        >
-                          {item.is_active ? "تعطيل" : "تفعيل"}
-                        </button>
+                        <div style={{ display: "flex", gap: 6 }}>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            disabled={busy}
+                            onClick={() =>
+                              setEditingCoded({
+                                kind: section,
+                                id: item.id,
+                                code: item.code,
+                                name: item.name,
+                                is_active: item.is_active,
+                              })
+                            }
+                          >
+                            تعديل
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            disabled={busy}
+                            onClick={() => void handleToggleCoded(section, item)}
+                          >
+                            {item.is_active ? "تعطيل" : "تفعيل"}
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ),
@@ -638,13 +787,31 @@ export function AdminTab({
                       </span>
                     </td>
                     <td>
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        onClick={() => void handleToggleNamed(section, item)}
-                      >
-                        {item.is_active ? "تعطيل" : "تفعيل"}
-                      </button>
+                      <div style={{ display: "flex", gap: 6 }}>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          disabled={busy}
+                          onClick={() =>
+                            setEditingNamed({
+                              kind: section,
+                              id: item.id,
+                              name: item.name,
+                              is_active: item.is_active,
+                            })
+                          }
+                        >
+                          تعديل
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          disabled={busy}
+                          onClick={() => void handleToggleNamed(section, item)}
+                        >
+                          {item.is_active ? "تعطيل" : "تفعيل"}
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -745,13 +912,33 @@ export function AdminTab({
                     </td>
                     <td>{u.must_change_password ? "مطلوب عند الدخول" : "مكتمل"}</td>
                     <td>
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        onClick={() => void handleToggleUser(u)}
-                      >
-                        {u.is_active ? "تعطيل" : "تفعيل"}
-                      </button>
+                      <div style={{ display: "flex", gap: 6 }}>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          disabled={busy}
+                          onClick={() =>
+                            setEditingUser({
+                              id: u.id,
+                              username: u.username,
+                              full_name: u.full_name,
+                              role: u.role,
+                              is_active: u.is_active,
+                              reset_password: "",
+                            })
+                          }
+                        >
+                          تعديل / كلمة المرور
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          disabled={busy}
+                          onClick={() => void handleToggleUser(u)}
+                        >
+                          {u.is_active ? "تعطيل" : "تفعيل"}
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -759,6 +946,160 @@ export function AdminTab({
             </table>
           </div>
         </section>
+      )}
+
+      {editingCoded && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          onMouseDown={(e) => {
+            if (!busy && e.target === e.currentTarget) setEditingCoded(null);
+          }}
+        >
+          <div className="modal-card">
+            <h3 className="modal-title">
+              {editingCoded.kind === "departments" ? "تعديل القسم" : "تعديل التشخيص"}
+            </h3>
+            <form onSubmit={handleSaveCodedEdit} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <div className="field">
+                <label className="field-label">الكود</label>
+                <input
+                  type="text"
+                  dir="ltr"
+                  className="input tabular"
+                  value={editingCoded.code}
+                  onChange={(e) =>
+                    setEditingCoded({ ...editingCoded, code: e.target.value.toUpperCase() })
+                  }
+                  required
+                />
+              </div>
+              <div className="field">
+                <label className="field-label">الاسم بالعربية</label>
+                <input
+                  type="text"
+                  className="input"
+                  value={editingCoded.name}
+                  onChange={(e) => setEditingCoded({ ...editingCoded, name: e.target.value })}
+                  required
+                  autoFocus
+                />
+              </div>
+              <div className="modal-actions">
+                <button type="button" className="btn" onClick={() => setEditingCoded(null)} disabled={busy}>
+                  إلغاء
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={busy}>
+                  {busy ? "جاري الحفظ..." : "حفظ التعديلات"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {editingNamed && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          onMouseDown={(e) => {
+            if (!busy && e.target === e.currentTarget) setEditingNamed(null);
+          }}
+        >
+          <div className="modal-card">
+            <h3 className="modal-title">
+              {editingNamed.kind === "admission-types" ? "تعديل نوع الحجز" : "تعديل العنوان"}
+            </h3>
+            <form onSubmit={handleSaveNamedEdit} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <div className="field">
+                <label className="field-label">الاسم بالعربية</label>
+                <input
+                  type="text"
+                  className="input"
+                  value={editingNamed.name}
+                  onChange={(e) => setEditingNamed({ ...editingNamed, name: e.target.value })}
+                  required
+                  autoFocus
+                />
+              </div>
+              <div className="modal-actions">
+                <button type="button" className="btn" onClick={() => setEditingNamed(null)} disabled={busy}>
+                  إلغاء
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={busy}>
+                  {busy ? "جاري الحفظ..." : "حفظ التعديلات"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {editingUser && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          onMouseDown={(e) => {
+            if (!busy && e.target === e.currentTarget) setEditingUser(null);
+          }}
+        >
+          <div className="modal-card">
+            <h3 className="modal-title">تعديل المستخدم ({editingUser.username})</h3>
+            <form onSubmit={handleSaveUserEdit} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <div className="field">
+                <label className="field-label">الاسم الكامل</label>
+                <input
+                  type="text"
+                  className="input"
+                  value={editingUser.full_name}
+                  onChange={(e) => setEditingUser({ ...editingUser, full_name: e.target.value })}
+                  required
+                  autoFocus
+                />
+              </div>
+              <div className="field">
+                <label className="field-label">الصلاحية</label>
+                <select
+                  className="select"
+                  value={editingUser.role}
+                  onChange={(e) =>
+                    setEditingUser({ ...editingUser, role: e.target.value as UserRole })
+                  }
+                >
+                  <option value="staff">موظف استقبال</option>
+                  <option value="admin">مسؤول نظام</option>
+                </select>
+              </div>
+              <div className="field">
+                <label className="field-label">كلمة مرور جديدة مؤقتة (اختياري)</label>
+                <input
+                  type="password"
+                  dir="ltr"
+                  className="input"
+                  placeholder="اتركه فارغًا للإبقاء على الحالية"
+                  value={editingUser.reset_password}
+                  onChange={(e) =>
+                    setEditingUser({ ...editingUser, reset_password: e.target.value })
+                  }
+                />
+                <span className="field-hint">
+                  عند إدخال كلمة مرور جديدة تُنهى جلسات المستخدم ويُطلب منه تغييرها عند الدخول التالي.
+                </span>
+              </div>
+              <div className="modal-actions">
+                <button type="button" className="btn" onClick={() => setEditingUser(null)} disabled={busy}>
+                  إلغاء
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={busy}>
+                  {busy ? "جاري الحفظ..." : "حفظ التعديلات"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
     </div>
   );

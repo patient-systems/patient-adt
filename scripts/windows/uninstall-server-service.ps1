@@ -25,7 +25,11 @@ function Wait-And-DeleteService([string]$Name, [int]$TimeoutSeconds = 20) {
         }
     }
     & sc.exe delete $Name | Out-Null
-    Write-Output "Removed service '$Name'."
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warning "sc.exe delete '$Name' exited with code $LASTEXITCODE."
+    } else {
+        Write-Output "Removed service '$Name'."
+    }
 }
 
 Wait-And-DeleteService -Name $ServiceName -TimeoutSeconds 20

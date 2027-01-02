@@ -117,7 +117,13 @@ pub async fn create_admission(
 
     let mut tx = pool.begin().await?;
 
-    // 1. Idempotency guard: serialize duplicate saves sharing the same key.
+    // 1. Idempotency guard: serialize concurrent requests sharing the same key
+    //    (including before the row exists) so double-submits replay cleanly instead of 409 racing.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 41))")
+        .bind(idempotency_key.to_string())
+        .execute(&mut *tx)
+        .await?;
+
     if let Some(existing_key) =
         admission_repo::find_idempotency_key_tx(&mut tx, idempotency_key).await?
     {

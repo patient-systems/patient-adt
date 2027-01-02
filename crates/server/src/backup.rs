@@ -105,8 +105,16 @@ pub async fn run_backup_now(state: &AppState, triggered_by: &str) -> AppResult<B
             tracing::info!(file = %path_str, size_bytes, triggered_by, "Database backup completed");
         }
         Err(err_msg) => {
-            let _ = std::fs::remove_file(&file_path);
-            let _ = backup_repo::mark_backup_failed(&state.pool, run_id, &err_msg).await;
+            if let Err(rm_err) = std::fs::remove_file(&file_path)
+                && rm_err.kind() != std::io::ErrorKind::NotFound
+            {
+                tracing::warn!(file = %file_path.display(), error = %rm_err, "Failed to remove partial backup file");
+            }
+            if let Err(db_err) =
+                backup_repo::mark_backup_failed(&state.pool, run_id, &err_msg).await
+            {
+                tracing::error!(backup_run_id = %run_id, error = %db_err, "Failed to record failed backup status in database");
+            }
             tracing::error!(error = %err_msg, triggered_by, "Database backup failed");
             return Err(AppError::backup_failed(
                 "فشل تنفيذ النسخ الاحتياطي لقاعدة البيانات. يرجى مراجعة سجلات الخادم.",

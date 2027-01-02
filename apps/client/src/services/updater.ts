@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { relaunch } from "@tauri-apps/plugin-process";
 import type { UpdateCheckResult } from "../types/api";
+import { logLocalWarning } from "./api";
 import { getCustomUpdateUrl, isTauriRuntime } from "./connection";
 
 export async function checkForAppUpdate(
@@ -13,7 +14,11 @@ export async function checkForAppUpdate(
       serverBaseUrl,
       customEndpoint: custom || null,
     });
-  } catch {
+  } catch (err) {
+    void logLocalWarning(
+      err instanceof Error ? err.message : String(err),
+      "checkForAppUpdate",
+    );
     return null;
   }
 }

@@ -50,8 +50,13 @@ $Existing = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
 if ($Existing) {
     Wait-ServiceStopped -Name $ServiceName -TimeoutSeconds 20
     Write-Output "Removing existing service definition..."
-    sc.exe delete $ServiceName | Out-Null
-    Start-Sleep -Seconds 1
+    & sc.exe delete $ServiceName | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "sc.exe delete '$ServiceName' failed with exit code $LASTEXITCODE." }
+    $deadline = (Get-Date).AddSeconds(10)
+    while ((Get-Date) -lt $deadline) {
+        if (-not (Get-Service -Name $ServiceName -ErrorAction SilentlyContinue)) { break }
+        Start-Sleep -Milliseconds 300
+    }
 }
 
 # Use New-Service instead of sc.exe create so embedded quotes around paths containing spaces

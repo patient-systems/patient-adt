@@ -36,13 +36,29 @@ pub async fn diagnostics(
     State(state): State<AppState>,
     _admin: AdminUser,
 ) -> AppResult<Json<ServerDiagnosticsDto>> {
-    let db_connected = sqlx::query_scalar::<_, i32>("SELECT 1")
+    let db_connected = match sqlx::query_scalar::<_, i32>("SELECT 1")
         .fetch_one(&state.pool)
         .await
-        .is_ok();
+    {
+        Ok(_) => true,
+        Err(err) => {
+            tracing::warn!(error = %err, "Diagnostics database probe failed");
+            false
+        }
+    };
 
     let (pg_dump_path, pg_dump_available) = backup::backup_config_summary(&state.config);
-    let recent_backups = backup_repo::list_recent_backups(&state.pool, 15).await?;
+    let recent_backups = if db_connected {
+        match backup_repo::list_recent_backups(&state.pool, 15).await {
+            Ok(rows) => rows,
+            Err(err) => {
+                tracing::warn!(error = %err, "Diagnostics failed to fetch recent backup runs");
+                Vec::new()
+            }
+        }
+    } else {
+        Vec::new()
+    };
     let latest_update_version = read_latest_update_version(&state.config.updates_dir);
 
     Ok(Json(ServerDiagnosticsDto {
@@ -100,8 +116,21 @@ pub async fn log_client_error(Json(payload): Json<ClientErrorLogRequest>) -> Sta
 
 fn read_latest_update_version(updates_dir: &std::path::Path) -> Option<String> {
     let manifest_path = updates_dir.join("latest.json");
-    let raw = std::fs::read_to_string(manifest_path).ok()?;
-    let json: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    let raw = match std::fs::read_to_string(&manifest_path) {
+        Ok(content) => content,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(err) => {
+            tracing::warn!(path = %manifest_path.display(), error = %err, "Failed to read updates/latest.json");
+            return None;
+        }
+    };
+    let json: serde_json::Value = match serde_json::from_str(&raw) {
+        Ok(val) => val,
+        Err(err) => {
+            tracing::warn!(path = %manifest_path.display(), error = %err, "Invalid JSON in updates/latest.json");
+            return None;
+        }
+    };
     json.get("version")
         .and_then(serde_json::Value::as_str)
         .map(ToOwned::to_owned)

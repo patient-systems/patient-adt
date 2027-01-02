@@ -1,6 +1,6 @@
 use patient_adt_shared::{
-    CodedMasterItem, MasterDataBundle, MasterDataKind, NamedMasterItem, UpsertCodedMasterRequest,
-    UpsertNamedMasterRequest, normalize_required_text, validate_code,
+    CodedMasterItem, ErrorCode, MasterDataBundle, MasterDataKind, NamedMasterItem,
+    UpsertCodedMasterRequest, UpsertNamedMasterRequest, normalize_required_text, validate_code,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -57,6 +57,48 @@ pub async fn create_named(
 ) -> AppResult<NamedMasterItem> {
     let name = normalize_required_text(&req.name, 160).map_err(AppError::validation)?;
     Ok(master_data_repo::create_named(pool, kind, Uuid::new_v4(), &name, req.is_active).await?)
+}
+
+/// Idempotent quick-add for reception staff: returns an existing active address instead of failing,
+/// while refusing to silently reactivate an address an admin intentionally deactivated.
+pub async fn quick_add_address(
+    pool: &PgPool,
+    req: UpsertNamedMasterRequest,
+) -> AppResult<(NamedMasterItem, bool)> {
+    let name = normalize_required_text(&req.name, 160).map_err(AppError::validation)?;
+    if let Some(existing) = master_data_repo::find_address_by_name(pool, &name).await? {
+        if existing.is_active {
+            return Ok((existing, false));
+        }
+        return Err(AppError::conflict(
+            ErrorCode::Conflict,
+            "هذا العنوان موجود مسبقًا لكنه معطّل. يرجى مراجعة مسؤول النظام لتفعيله.",
+        ));
+    }
+
+    match master_data_repo::create_named(
+        pool,
+        MasterDataKind::Addresses,
+        Uuid::new_v4(),
+        &name,
+        true,
+    )
+    .await
+    {
+        Ok(created) => Ok((created, true)),
+        Err(sqlx::Error::Database(db_err)) if db_err.code().as_deref() == Some("23505") => {
+            if let Some(existing) = master_data_repo::find_address_by_name(pool, &name).await?
+                && existing.is_active
+            {
+                return Ok((existing, false));
+            }
+            Err(AppError::conflict(
+                ErrorCode::Conflict,
+                "هذا العنوان مسجل بالفعل.",
+            ))
+        }
+        Err(err) => Err(err.into()),
+    }
 }
 
 pub async fn update_named(

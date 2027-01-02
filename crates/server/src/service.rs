@@ -86,6 +86,7 @@ mod win_impl {
 
     fn service_main(_arguments: Vec<OsString>) {
         if let Err(err) = run_service() {
+            tracing::error!(error = %err, "patient-adt-server Windows service exited with error");
             eprintln!("patient-adt-server Windows service exited with error: {err}");
         }
     }
@@ -131,7 +132,7 @@ mod win_impl {
             ServiceExitCode::Win32(1)
         };
 
-        let _ = status_handle.set_service_status(ServiceStatus {
+        if let Err(err) = status_handle.set_service_status(ServiceStatus {
             service_type: ServiceType::OWN_PROCESS,
             current_state: ServiceState::Stopped,
             controls_accepted: ServiceControlAccept::empty(),
@@ -139,7 +140,9 @@ mod win_impl {
             checkpoint: 0,
             wait_hint: Duration::default(),
             process_id: None,
-        });
+        }) {
+            tracing::warn!(error = %err, "Failed to report Stopped status to Windows SCM");
+        }
 
         result
     }

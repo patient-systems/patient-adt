@@ -348,7 +348,7 @@ timezone = 'UTC'
 log_timezone = 'UTC'
 logging_collector = on
 log_directory = 'log'
-log_filename = 'postgresql-%Y-%m-%d.log'
+log_filename = 'postgresql-%a.log'
 log_rotation_age = 1d
 log_truncate_on_rotation = on
 "@
@@ -474,6 +474,7 @@ log_truncate_on_rotation = on
 
     # 8. Verify GET /api/v1/health responds cleanly with DB connected.
     $healthy = $false
+    $lastHealthErr = ""
     for ($i = 0; $i -lt 30; $i++) {
         try {
             $resp = Invoke-RestMethod -Uri "http://127.0.0.1:$HttpPort/api/v1/health" -TimeoutSec 2
@@ -481,13 +482,16 @@ log_truncate_on_rotation = on
                 $healthy = $true
                 break
             }
+            $lastHealthErr = "status=$($resp.status), db_connected=$($resp.db_connected)"
+            Start-Sleep -Milliseconds 500
         } catch {
+            $lastHealthErr = $_.Exception.Message
             Start-Sleep -Milliseconds 500
         }
     }
 
     if (-not $healthy) {
-        throw "Service '$ServiceName' started, but /api/v1/health did not confirm DB connectivity."
+        throw "Service '$ServiceName' started, but /api/v1/health did not confirm DB connectivity (last error: $lastHealthErr)."
     }
 
     $okStamp = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
@@ -507,6 +511,25 @@ log_truncate_on_rotation = on
             }
         } finally {
             $ErrorActionPreference = $prevPref
+        }
+        $pgLogDir = Join-Path $PgDataDir "log"
+        if (Test-Path $pgLogDir) {
+            $latestPgLog = Get-ChildItem -Path $pgLogDir -File | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+            if ($latestPgLog) {
+                Add-Content -Path $LogFile -Value "--- Tail of $($latestPgLog.Name) ---" -Encoding utf8
+                Get-Content -Path $latestPgLog.FullName -Tail 30 | ForEach-Object {
+                    Add-Content -Path $LogFile -Value $_ -Encoding utf8
+                }
+            }
+        }
+    }
+    $srvLogDir = Join-Path $DataDir "logs"
+    $latestSrvLog = Get-ChildItem -Path $srvLogDir -Filter "patient-adt-server.log*" -File -ErrorAction SilentlyContinue |
+        Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if ($latestSrvLog) {
+        Add-Content -Path $LogFile -Value "--- Tail of $($latestSrvLog.Name) ---" -Encoding utf8
+        Get-Content -Path $latestSrvLog.FullName -Tail 30 | ForEach-Object {
+            Add-Content -Path $LogFile -Value $_ -Encoding utf8
         }
     }
     exit 1

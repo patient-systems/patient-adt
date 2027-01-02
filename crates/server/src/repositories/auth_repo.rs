@@ -96,8 +96,8 @@ pub async fn insert_user(
     .await
 }
 
-pub async fn update_user(
-    pool: &PgPool,
+pub async fn update_user_tx(
+    tx: &mut Transaction<'_, Postgres>,
     id: Uuid,
     full_name: &str,
     role: UserRole,
@@ -123,7 +123,7 @@ pub async fn update_user(
     .bind(role.as_db_str())
     .bind(is_active)
     .bind(new_password_hash)
-    .fetch_optional(pool)
+    .fetch_optional(&mut **tx)
     .await?;
 
     Ok(row)
@@ -212,11 +212,14 @@ pub async fn find_active_user_by_token_hash(
     .fetch_optional(pool)
     .await?;
 
-    if user.is_some() {
-        let _ = sqlx::query("UPDATE user_sessions SET last_used_at = NOW() WHERE token_hash = $1")
-            .bind(token_hash)
-            .execute(pool)
-            .await;
+    if user.is_some()
+        && let Err(err) =
+            sqlx::query("UPDATE user_sessions SET last_used_at = NOW() WHERE token_hash = $1")
+                .bind(token_hash)
+                .execute(pool)
+                .await
+    {
+        tracing::warn!(error = %err, "Failed to update session last_used_at timestamp");
     }
 
     Ok(user)
@@ -233,14 +236,6 @@ pub async fn delete_session_by_token_hash(
     Ok(())
 }
 
-pub async fn revoke_user_sessions(pool: &PgPool, user_id: Uuid) -> Result<(), sqlx::Error> {
-    sqlx::query("DELETE FROM user_sessions WHERE user_id = $1")
-        .bind(user_id)
-        .execute(pool)
-        .await?;
-    Ok(())
-}
-
 pub async fn revoke_user_sessions_tx(
     tx: &mut Transaction<'_, Postgres>,
     user_id: Uuid,
@@ -252,11 +247,30 @@ pub async fn revoke_user_sessions_tx(
     Ok(())
 }
 
-pub async fn count_active_admins(pool: &PgPool) -> Result<i64, sqlx::Error> {
+pub async fn find_user_by_id_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    id: Uuid,
+) -> Result<Option<UserRow>, sqlx::Error> {
+    sqlx::query_as::<_, UserRow>(
+        r#"
+        SELECT id, username, full_name, password_hash, role, is_active, must_change_password, created_at
+        FROM users
+        WHERE id = $1
+        FOR UPDATE
+        "#,
+    )
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await
+}
+
+pub async fn count_active_admins_tx(
+    tx: &mut Transaction<'_, Postgres>,
+) -> Result<i64, sqlx::Error> {
     sqlx::query_scalar::<_, i64>(
         "SELECT COUNT(*) FROM users WHERE role = 'admin' AND is_active = TRUE",
     )
-    .fetch_one(pool)
+    .fetch_one(&mut **tx)
     .await
 }
 

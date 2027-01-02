@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { KeyRound } from "lucide-react";
 
 interface ChangePasswordModalProps {
@@ -19,6 +19,18 @@ export function ChangePasswordModal({
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!open || forced || !onCancel) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape" && !busy) {
+        e.preventDefault();
+        onCancel?.();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, forced, busy, onCancel]);
 
   if (!open) return null;
 
@@ -47,7 +59,16 @@ export function ChangePasswordModal({
   }
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true">
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      onMouseDown={(e) => {
+        if (!forced && !busy && onCancel && e.target === e.currentTarget) {
+          onCancel();
+        }
+      }}
+    >
       <div className="modal-card">
         <h3 className="modal-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <KeyRound size={18} color="var(--color-primary)" />

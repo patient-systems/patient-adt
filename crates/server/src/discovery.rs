@@ -48,8 +48,9 @@ pub async fn run_discovery_loop(state: AppState, mut shutdown_rx: watch::Receive
                 }
             }
             _ = ticker.tick() => {
-                let payload = build_beacon_json(&state).await;
-                if let Err(err) = socket.send_to(payload.as_bytes(), broadcast_target).await {
+                if let Some(payload) = build_beacon_json(&state).await
+                    && let Err(err) = socket.send_to(payload.as_bytes(), broadcast_target).await
+                {
                     tracing::debug!(error = %err, "UDP discovery broadcast send skipped");
                 }
             }
@@ -57,16 +58,17 @@ pub async fn run_discovery_loop(state: AppState, mut shutdown_rx: watch::Receive
                 if let Ok((len, src)) = recv
                     && let Ok(msg) = std::str::from_utf8(&recv_buf[..len])
                     && msg.trim() == DISCOVERY_PROBE_MESSAGE
+                    && let Some(payload) = build_beacon_json(&state).await
+                    && let Err(err) = socket.send_to(payload.as_bytes(), src).await
                 {
-                    let payload = build_beacon_json(&state).await;
-                    let _ = socket.send_to(payload.as_bytes(), src).await;
+                    tracing::debug!(peer = %src, error = %err, "UDP discovery reply send failed");
                 }
             }
         }
     }
 }
 
-async fn build_beacon_json(state: &AppState) -> String {
+async fn build_beacon_json(state: &AppState) -> Option<String> {
     let hospital_name = state.hospital_name_cache.read().await.clone();
     let beacon = DiscoveryBeacon {
         magic: DISCOVERY_MAGIC.to_string(),
@@ -77,7 +79,13 @@ async fn build_beacon_json(state: &AppState) -> String {
         server_version: env!("CARGO_PKG_VERSION").to_string(),
         hospital_name,
     };
-    serde_json::to_string(&beacon).unwrap_or_default()
+    match serde_json::to_string(&beacon) {
+        Ok(json) => Some(json),
+        Err(err) => {
+            tracing::error!(error = %err, "Failed to serialize UDP discovery beacon");
+            None
+        }
+    }
 }
 
 /// Discovers local IPv4 addresses for display in the Admin diagnostics panel

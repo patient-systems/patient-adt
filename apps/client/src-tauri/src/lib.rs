@@ -81,7 +81,13 @@ fn get_cached_endpoint(app: AppHandle) -> Result<Option<CachedServerEndpoint>, S
         return Ok(None);
     }
     let raw = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
-    let parsed = serde_json::from_str::<CachedServerEndpoint>(&raw).ok();
+    let parsed = match serde_json::from_str::<CachedServerEndpoint>(&raw) {
+        Ok(entry) => Some(entry),
+        Err(err) => {
+            tracing::warn!(path = %path.display(), error = %err, "Ignoring corrupt cached server endpoint file");
+            None
+        }
+    };
     Ok(parsed)
 }
 
@@ -115,7 +121,7 @@ fn save_endpoint(
 fn clear_cached_endpoint(app: AppHandle) -> Result<(), String> {
     let path = endpoint_config_path(&app)?;
     if path.is_file() {
-        let _ = std::fs::remove_file(path);
+        std::fs::remove_file(&path).map_err(|e| format!("تعذر حذف عنوان الخادم المحفوظ: {e}"))?;
     }
     Ok(())
 }
@@ -217,15 +223,27 @@ async fn discover_server(
         .map_err(|e| format!("تعذر تفعيل البث المحلي: {e}"))?;
 
     for target in discovery_probe_targets(port) {
-        let _ = probe_socket
+        if let Err(err) = probe_socket
             .send_to(DISCOVERY_PROBE_MESSAGE.as_bytes(), target)
-            .await;
+            .await
+        {
+            tracing::debug!(%target, error = %err, "Discovery UDP probe send failed");
+        }
     }
 
     // Best-effort passive beacon listener in case replies to ephemeral ports are filtered.
-    let beacon_socket = UdpSocket::bind(SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), port))
-        .await
-        .ok();
+    let beacon_socket = match UdpSocket::bind(SocketAddr::new(
+        IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+        port,
+    ))
+    .await
+    {
+        Ok(sock) => Some(sock),
+        Err(err) => {
+            tracing::debug!(port, error = %err, "Passive UDP beacon port busy (expected when running on server PC)");
+            None
+        }
+    };
 
     let started = Instant::now();
     let deadline = started + timeout;
@@ -267,26 +285,27 @@ async fn discover_server(
     Ok(None)
 }
 
+fn resolve_updater_url(
+    server_base_url: &str,
+    custom_endpoint: Option<&str>,
+) -> Result<Url, String> {
+    let endpoint_str = match custom_endpoint.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(custom) => custom.to_string(),
+        None => {
+            let base = normalize_base_url(server_base_url)?;
+            format!("{base}/updates/latest.json")
+        }
+    };
+    Url::parse(&endpoint_str).map_err(|e| format!("رابط التحديثات غير صالح: {e}"))
+}
+
 #[tauri::command]
 async fn check_for_update(
     app: AppHandle,
     server_base_url: String,
     custom_endpoint: Option<String>,
 ) -> Result<UpdateCheckResult, String> {
-    let endpoint_str = match custom_endpoint
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        Some(custom) => custom.to_string(),
-        None => {
-            let base = normalize_base_url(&server_base_url)?;
-            format!("{base}/updates/latest.json")
-        }
-    };
-
-    let endpoint_url =
-        Url::parse(&endpoint_str).map_err(|e| format!("رابط التحديثات غير صالح: {e}"))?;
+    let endpoint_url = resolve_updater_url(&server_base_url, custom_endpoint.as_deref())?;
 
     let updater = app
         .updater_builder()
@@ -324,20 +343,7 @@ async fn download_and_install_update(
     server_base_url: String,
     custom_endpoint: Option<String>,
 ) -> Result<bool, String> {
-    let endpoint_str = match custom_endpoint
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        Some(custom) => custom.to_string(),
-        None => {
-            let base = normalize_base_url(&server_base_url)?;
-            format!("{base}/updates/latest.json")
-        }
-    };
-
-    let endpoint_url =
-        Url::parse(&endpoint_str).map_err(|e| format!("رابط التحديثات غير صالح: {e}"))?;
+    let endpoint_url = resolve_updater_url(&server_base_url, custom_endpoint.as_deref())?;
 
     let updater = app
         .updater_builder()
@@ -374,15 +380,51 @@ fn log_client_error(level: String, message: String, context: Option<String>) {
 }
 
 fn init_client_logging(app: &AppHandle) -> Option<WorkerGuard> {
-    let log_dir = app.path().app_log_dir().ok()?;
-    std::fs::create_dir_all(&log_dir).ok()?;
+    let log_dir = match app.path().app_log_dir() {
+        Ok(dir) => dir,
+        Err(err) => {
+            eprintln!("patient-adt-client: failed to resolve log dir: {err}");
+            return None;
+        }
+    };
+    if let Err(err) = std::fs::create_dir_all(&log_dir) {
+        eprintln!("patient-adt-client: failed to create log dir: {err}");
+        return None;
+    }
+
+    // Prune client logs older than 14 days so disk space stays bounded.
+    if let Ok(entries) = std::fs::read_dir(&log_dir) {
+        let max_age = Duration::from_secs(14 * 86_400);
+        let now = std::time::SystemTime::now();
+        for entry in entries.filter_map(Result::ok) {
+            if !entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("patient-adt-client.log")
+            {
+                continue;
+            }
+            if let Ok(meta) = entry.metadata()
+                && meta.is_file()
+                && let Ok(modified) = meta.modified()
+                && let Ok(age) = now.duration_since(modified)
+                && age > max_age
+            {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
+
     let appender = rolling::daily(log_dir, "patient-adt-client.log");
     let (non_blocking, guard) = tracing_appender::non_blocking(appender);
-    let _ = tracing_subscriber::fmt()
+    if let Err(err) = tracing_subscriber::fmt()
         .json()
         .with_ansi(false)
         .with_writer(non_blocking)
-        .try_init();
+        .try_init()
+    {
+        eprintln!("patient-adt-client: failed to init logger: {err}");
+    }
     Some(guard)
 }
 

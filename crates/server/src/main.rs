@@ -101,21 +101,26 @@ async fn run_server_async(
     tracing::info!("Database migrations are up to date");
 
     // Clean expired sessions and mark any interrupted backups on boot.
-    if let Ok(removed) = auth_repo::delete_expired_sessions(&pool).await
-        && removed > 0
-    {
-        tracing::info!(removed, "Purged expired sessions");
+    match auth_repo::delete_expired_sessions(&pool).await {
+        Ok(removed) if removed > 0 => tracing::info!(removed, "Purged expired sessions"),
+        Ok(_) => {}
+        Err(err) => tracing::warn!(error = %err, "Failed to purge expired sessions on startup"),
     }
-    if let Ok(fixed) = backup_repo::mark_stale_running_backups_failed(&pool).await
-        && fixed > 0
-    {
-        tracing::warn!(fixed, "Marked interrupted backup runs as failed");
+    match backup_repo::mark_stale_running_backups_failed(&pool).await {
+        Ok(fixed) if fixed > 0 => tracing::warn!(fixed, "Marked interrupted backup runs as failed"),
+        Ok(_) => {}
+        Err(err) => {
+            tracing::warn!(error = %err, "Failed to reset interrupted backup runs on startup")
+        }
     }
 
-    let initial_hospital_name = settings_repo::get_settings(&pool)
-        .await
-        .map(|s| s.hospital_name)
-        .unwrap_or_else(|_| "المستشفى العام".to_string());
+    let initial_hospital_name = match settings_repo::get_settings(&pool).await {
+        Ok(s) => s.hospital_name,
+        Err(err) => {
+            tracing::warn!(error = %err, "Failed to read initial hospital name; using fallback");
+            "المستشفى العام".to_string()
+        }
+    };
 
     let state = AppState::new(pool.clone(), config.clone(), initial_hospital_name);
 

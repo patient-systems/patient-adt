@@ -12,7 +12,7 @@ import { ServerSettingsModal } from "./components/ServerSettingsModal";
 import { StatusBar } from "./components/StatusBar";
 import { TabBar, type WorkspaceTab } from "./components/TabBar";
 import { UpdateBanner } from "./components/UpdateBanner";
-import { createApiClient, reportClientError } from "./services/api";
+import { createApiClient, HttpApiError, logLocalWarning, reportClientError } from "./services/api";
 import {
   getAppVersion,
   getLocalPrintModeOverride,
@@ -45,7 +45,7 @@ const EMPTY_MASTER_DATA: MasterDataBundle = {
 const SESSION_TOKEN_KEY = "patient_adt_session_token";
 
 export function App() {
-  const [clientVersion, setClientVersion] = useState("0.1.0");
+  const [clientVersion, setClientVersion] = useState(__APP_VERSION__);
   const [connection, setConnection] = useState<ConnectionSnapshot | null>(null);
   const [connecting, setConnecting] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -89,7 +89,8 @@ export function App() {
 
   const connectionRef = useRef<ConnectionSnapshot | null>(null);
   const tokenRef = useRef<string | null>(null);
-  const versionRef = useRef("0.1.0");
+  const versionRef = useRef(__APP_VERSION__);
+  const pollInFlightRef = useRef(false);
   connectionRef.current = connection;
   tokenRef.current = token;
   versionRef.current = clientVersion;
@@ -155,7 +156,7 @@ export function App() {
     void runDiscovery();
   }, [runDiscovery]);
 
-  // Capture unhandled webview errors cleanly.
+  // Capture unhandled webview errors and rejected promises cleanly.
   useEffect(() => {
     const onError = (event: ErrorEvent) => {
       void reportClientError(
@@ -165,17 +166,34 @@ export function App() {
         `${event.filename}:${event.lineno}`,
       );
     };
+    const onUnhandledRejection = (event: PromiseRejectionEvent) => {
+      const reason =
+        event.reason instanceof Error
+          ? event.reason.message
+          : String(event.reason ?? "Unhandled promise rejection");
+      void reportClientError(
+        connectionRef.current?.baseUrl ?? "",
+        versionRef.current,
+        reason,
+        "unhandledrejection",
+      );
+    };
     window.addEventListener("error", onError);
-    return () => window.removeEventListener("error", onError);
+    window.addEventListener("unhandledrejection", onUnhandledRejection);
+    return () => {
+      window.removeEventListener("error", onError);
+      window.removeEventListener("unhandledrejection", onUnhandledRejection);
+    };
   }, []);
 
   // Periodic health polling with automatic self-healing LAN rediscovery when disconnected.
   useEffect(() => {
     const interval = window.setInterval(async () => {
       const current = connectionRef.current;
-      if (!current) {
+      if (!current || pollInFlightRef.current) {
         return;
       }
+      pollInFlightRef.current = true;
       try {
         const { health, latencyMs } = await probeServer(current.baseUrl);
         setNetworkLostBanner(false);
@@ -190,7 +208,11 @@ export function App() {
           latencyMs,
           manual: current.manual,
         });
-      } catch {
+      } catch (err) {
+        void logLocalWarning(
+          err instanceof Error ? err.message : String(err),
+          "healthPoll",
+        );
         // Attempt silent self-healing discovery in the background (DHCP IP may have changed).
         const recovered = await resolveServerConnection();
         if (recovered) {
@@ -200,6 +222,8 @@ export function App() {
           setNetworkLostBanner(true);
           setConnection((prev) => (prev ? { ...prev, connected: false } : prev));
         }
+      } finally {
+        pollInFlightRef.current = false;
       }
     }, 15000);
     return () => window.clearInterval(interval);
@@ -232,9 +256,16 @@ export function App() {
           await loadWorkspaceBootstrap();
         }
       })
-      .catch(() => {
-        sessionStorage.removeItem(SESSION_TOKEN_KEY);
-        setToken(null);
+      .catch((err) => {
+        if (err instanceof HttpApiError && (err.status === 401 || err.status === 403)) {
+          sessionStorage.removeItem(SESSION_TOKEN_KEY);
+          setToken(null);
+        } else {
+          void logLocalWarning(
+            err instanceof Error ? err.message : String(err),
+            "restoreSession",
+          );
+        }
       });
   }, [token, user, connection?.connected, api, loadWorkspaceBootstrap]);
 
@@ -326,8 +357,11 @@ export function App() {
   const handleLogout = async () => {
     try {
       await api.logout();
-    } catch {
-      // Clear local session regardless.
+    } catch (err) {
+      void logLocalWarning(
+        err instanceof Error ? err.message : String(err),
+        "logout",
+      );
     }
     sessionStorage.removeItem(SESSION_TOKEN_KEY);
     setToken(null);

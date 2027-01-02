@@ -27,11 +27,12 @@ export async function getAppVersion(): Promise<string> {
   if (isTauriRuntime()) {
     try {
       return await invoke<string>("get_app_version");
-    } catch {
-      return "0.1.0";
+    } catch (err) {
+      console.warn("Failed to read Tauri app version; using build version:", err);
+      return __APP_VERSION__;
     }
   }
-  return "0.1.0";
+  return __APP_VERSION__;
 }
 
 export async function getCachedEndpoint(): Promise<CachedServerEndpoint | null> {
@@ -41,7 +42,8 @@ export async function getCachedEndpoint(): Promise<CachedServerEndpoint | null> 
   try {
     const raw = localStorage.getItem(BROWSER_ENDPOINT_KEY);
     return raw ? (JSON.parse(raw) as CachedServerEndpoint) : null;
-  } catch {
+  } catch (err) {
+    console.warn("Failed to parse cached endpoint fallback:", err);
     return null;
   }
 }
@@ -107,7 +109,8 @@ export async function discoverLanServer(): Promise<DiscoveredServer | null> {
         discoveryPort: 47821,
         timeoutMs: 2800,
       });
-    } catch {
+    } catch (err) {
+      console.warn("LAN auto-discovery failed:", err);
       return null;
     }
   }
@@ -196,8 +199,8 @@ export async function resolveServerConnection(): Promise<ConnectionSnapshot | nu
         latencyMs,
         manual: false,
       };
-    } catch {
-      // Ignore invalid beacon.
+    } catch (err) {
+      console.warn("Discovered server beacon failed health probe:", err);
     }
   }
 

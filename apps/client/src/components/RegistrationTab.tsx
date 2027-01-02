@@ -13,7 +13,7 @@ import type {
   MasterDataBundle,
   PatientDto,
 } from "../types/api";
-import { HttpApiError } from "../services/api";
+import { HttpApiError, logLocalWarning } from "../services/api";
 import {
   clearRegistrationDraft,
   hasMeaningfulDraftContent,
@@ -242,8 +242,11 @@ export function RegistrationTab({
         try {
           const rows = await api.searchPatients(q.trim());
           setPatientSuggestions(rows);
-        } catch {
-          // Non-blocking autocomplete.
+        } catch (err) {
+          void logLocalWarning(
+            err instanceof Error ? err.message : String(err),
+            "patientAutocomplete",
+          );
         }
       }, 180);
     },
@@ -307,8 +310,11 @@ export function RegistrationTab({
           .then((res) => {
             setDuplicateCheck(res);
           })
-          .catch(() => {
-            // Keep form usable if transient network hiccup occurs.
+          .catch((err) => {
+            void logLocalWarning(
+              err instanceof Error ? err.message : String(err),
+              "checkNationalId",
+            );
           });
       }
     },

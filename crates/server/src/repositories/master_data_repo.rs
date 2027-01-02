@@ -190,6 +190,19 @@ pub async fn update_named(
         .map(|opt| opt.map(Into::into))
 }
 
+pub async fn find_address_by_name(
+    pool: &PgPool,
+    name: &str,
+) -> Result<Option<NamedMasterItem>, sqlx::Error> {
+    sqlx::query_as::<_, NamedRow>(
+        "SELECT id, name, is_active FROM addresses WHERE LOWER(name) = LOWER($1) LIMIT 1",
+    )
+    .bind(name)
+    .fetch_optional(pool)
+    .await
+    .map(|opt| opt.map(Into::into))
+}
+
 pub async fn find_or_create_address_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     name: &str,

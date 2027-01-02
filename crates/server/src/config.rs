@@ -26,7 +26,7 @@ pub struct Config {
 
 impl Config {
     pub fn from_env() -> Result<Self, String> {
-        load_env_file();
+        load_env_file()?;
 
         let database_url = std::env::var("DATABASE_URL")
             .map_err(|_| "DATABASE_URL is required (see .env.example)".to_string())?;
@@ -57,11 +57,7 @@ impl Config {
         let min_supported_client_version = Version::parse(min_ver_raw.trim())
             .map_err(|e| format!("Invalid MIN_SUPPORTED_CLIENT_VERSION '{min_ver_raw}': {e}"))?;
 
-        let session_ttl_hours = std::env::var("SESSION_TTL_HOURS")
-            .ok()
-            .and_then(|v| v.parse::<i64>().ok())
-            .filter(|&v| (1..=720).contains(&v))
-            .unwrap_or(16);
+        let session_ttl_hours = parse_env_i64_range("SESSION_TTL_HOURS", 16, 1, 720)?;
 
         let logs_dir =
             PathBuf::from(std::env::var("LOGS_DIR").unwrap_or_else(|_| "./logs".to_string()));
@@ -75,16 +71,8 @@ impl Config {
         let backup_enabled = parse_env_bool("BACKUP_ENABLED", true);
         let backup_dir =
             PathBuf::from(std::env::var("BACKUP_DIR").unwrap_or_else(|_| "./backups".to_string()));
-        let backup_retention_days = std::env::var("BACKUP_RETENTION_DAYS")
-            .ok()
-            .and_then(|v| v.parse::<u64>().ok())
-            .filter(|&v| v >= 1)
-            .unwrap_or(30);
-        let backup_daily_hour_utc = std::env::var("BACKUP_DAILY_HOUR_UTC")
-            .ok()
-            .and_then(|v| v.parse::<u8>().ok())
-            .filter(|&v| v <= 23)
-            .unwrap_or(2);
+        let backup_retention_days = parse_env_u64_range("BACKUP_RETENTION_DAYS", 30, 1, 3650)?;
+        let backup_daily_hour_utc = parse_env_u64_range("BACKUP_DAILY_HOUR_UTC", 2, 0, 23)? as u8;
         let pg_dump_path = std::env::var("PG_DUMP_PATH")
             .ok()
             .map(|s| s.trim().to_string())
@@ -112,16 +100,20 @@ impl Config {
     }
 }
 
-fn load_env_file() {
+fn load_env_file() -> Result<(), String> {
     if let Ok(explicit) = std::env::var("PATIENT_ADT_ENV_FILE")
         && !explicit.trim().is_empty()
     {
-        let _ = dotenvy::from_path(explicit.trim());
-        return;
+        let path = explicit.trim();
+        dotenvy::from_path(path)
+            .map_err(|e| format!("Failed to load PATIENT_ADT_ENV_FILE '{path}': {e}"))?;
+        return Ok(());
     }
 
-    if dotenvy::dotenv().is_ok() {
-        return;
+    if let Err(err) = dotenvy::dotenv()
+        && !err.not_found()
+    {
+        return Err(format!("Failed to parse .env file: {err}"));
     }
 
     if let Ok(exe) = std::env::current_exe()
@@ -129,16 +121,52 @@ fn load_env_file() {
     {
         let beside_exe = dir.join(".env");
         if beside_exe.is_file() {
-            let _ = dotenvy::from_path(beside_exe);
+            dotenvy::from_path(&beside_exe)
+                .map_err(|e| format!("Failed to parse '{}': {e}", beside_exe.display()))?;
         } else {
             #[cfg(windows)]
             if let Ok(program_data) = std::env::var("ProgramData") {
                 let data_env = PathBuf::from(program_data).join("patient-adt").join(".env");
                 if data_env.is_file() {
-                    let _ = dotenvy::from_path(data_env);
+                    dotenvy::from_path(&data_env)
+                        .map_err(|e| format!("Failed to parse '{}': {e}", data_env.display()))?;
                 }
             }
         }
+    }
+
+    Ok(())
+}
+
+fn parse_env_i64_range(key: &str, default: i64, min: i64, max: i64) -> Result<i64, String> {
+    match std::env::var(key) {
+        Ok(v) if !v.trim().is_empty() => {
+            let parsed = v
+                .trim()
+                .parse::<i64>()
+                .map_err(|e| format!("Invalid {key}='{v}': {e}"))?;
+            if !(min..=max).contains(&parsed) {
+                return Err(format!("Invalid {key}='{v}': expected {min}..={max}"));
+            }
+            Ok(parsed)
+        }
+        _ => Ok(default),
+    }
+}
+
+fn parse_env_u64_range(key: &str, default: u64, min: u64, max: u64) -> Result<u64, String> {
+    match std::env::var(key) {
+        Ok(v) if !v.trim().is_empty() => {
+            let parsed = v
+                .trim()
+                .parse::<u64>()
+                .map_err(|e| format!("Invalid {key}='{v}': {e}"))?;
+            if !(min..=max).contains(&parsed) {
+                return Err(format!("Invalid {key}='{v}': expected {min}..={max}"));
+            }
+            Ok(parsed)
+        }
+        _ => Ok(default),
     }
 }
 
@@ -159,5 +187,23 @@ fn parse_env_bool(key: &str, default: bool) -> bool {
             "1" | "true" | "yes" | "on"
         ),
         Err(_) => default,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validates_numeric_env_ranges() {
+        // Use unique key names to avoid cross-test env mutation interference.
+        assert_eq!(
+            parse_env_i64_range("PATIENT_ADT_TEST_UNSET_I64", 16, 1, 720),
+            Ok(16)
+        );
+        assert_eq!(
+            parse_env_u64_range("PATIENT_ADT_TEST_UNSET_U64", 30, 1, 3650),
+            Ok(30)
+        );
     }
 }

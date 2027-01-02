@@ -146,12 +146,16 @@ export function HomeTab({
   }
 
   async function handleRestore(admission: AdmissionDto) {
+    if (actionBusy) return;
+    setActionBusy(true);
     try {
       await api.restoreAdmission(admission.id);
       onNotify(`تمت استعادة الحجز رقم (${admission.admission_number}).`);
       await loadData();
     } catch (err) {
       onNotify(err instanceof Error ? err.message : "تعذرت استعادة السجل.", true);
+    } finally {
+      setActionBusy(false);
     }
   }
 

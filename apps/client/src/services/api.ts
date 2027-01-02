@@ -292,6 +292,21 @@ export function createApiClient(hooks: ApiClientHooks) {
   };
 }
 
+export async function logLocalWarning(
+  message: string,
+  context?: string,
+): Promise<void> {
+  if (isTauriRuntime()) {
+    try {
+      await invoke("log_client_error", { level: "warn", message, context });
+    } catch (err) {
+      console.warn("Failed to write local client warning:", err);
+    }
+  } else {
+    console.warn(`[${context ?? "client"}] ${message}`);
+  }
+}
+
 export async function reportClientError(
   baseUrl: string,
   clientVersion: string,
@@ -301,9 +316,11 @@ export async function reportClientError(
   if (isTauriRuntime()) {
     try {
       await invoke("log_client_error", { level: "error", message, context });
-    } catch {
-      // Ignore logging failures.
+    } catch (err) {
+      console.warn("Failed to write local client error:", err);
     }
+  } else {
+    console.error(`[${context ?? "client"}] ${message}`);
   }
   if (!baseUrl) return;
   try {
@@ -318,6 +335,6 @@ export async function reportClientError(
       }),
     });
   } catch {
-    // Ignore when offline.
+    // Server may be offline when reporting the error; local log was already written.
   }
 }
