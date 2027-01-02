@@ -24,12 +24,57 @@ use crate::config::Config;
 use crate::repositories::{backup_repo, settings_repo};
 use crate::state::AppState;
 
+fn write_startup_error_log(err: &str) {
+    use std::io::Write;
+
+    let candidate_dirs: Vec<std::path::PathBuf> = [
+        std::env::var_os("LOGS_DIR").map(std::path::PathBuf::from),
+        #[cfg(windows)]
+        std::env::var_os("ProgramData")
+            .map(|p| std::path::PathBuf::from(p).join("patient-adt").join("logs")),
+        std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|d| d.join("logs"))),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+
+    let ts = time::OffsetDateTime::now_utc();
+    for dir in candidate_dirs {
+        if std::fs::create_dir_all(&dir).is_err() {
+            continue;
+        }
+        let log_path = dir.join("startup-error.log");
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(log_path)
+        {
+            let _ = writeln!(file, "[{ts}] {err}");
+            return;
+        }
+    }
+}
+
 fn main() -> Result<(), String> {
     let args: Vec<String> = std::env::args().collect();
     let is_service_mode = args.iter().any(|a| a == "--service");
 
-    let config = Config::from_env()?;
-    let _log_guard = logging::init_logging(&config.logs_dir, !is_service_mode)?;
+    let config = match Config::from_env() {
+        Ok(cfg) => cfg,
+        Err(err) => {
+            write_startup_error_log(&err);
+            return Err(err);
+        }
+    };
+    let _log_guard = match logging::init_logging(&config.logs_dir, !is_service_mode) {
+        Ok(guard) => guard,
+        Err(err) => {
+            write_startup_error_log(&err);
+            return Err(err);
+        }
+    };
 
     let config_for_service = config.clone();
     if service::maybe_run_windows_service(is_service_mode, move |shutdown_rx| {

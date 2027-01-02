@@ -220,6 +220,11 @@ jobs:
             }
 
             $srvLogDir = Join-Path $dataDir "logs"
+            $startupErrLog = Join-Path $srvLogDir "startup-error.log"
+            if (Test-Path $startupErrLog) {
+              Write-Host "=== startup-error.log ==="
+              Get-Content $startupErrLog -Tail 30
+            }
             $latestSrvLog = Get-ChildItem -Path $srvLogDir -Filter "patient-adt-server.log*" -File -ErrorAction SilentlyContinue |
               Sort-Object LastWriteTime -Descending | Select-Object -First 1
             if ($latestSrvLog) {

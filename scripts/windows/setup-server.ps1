@@ -189,6 +189,41 @@ function Protect-SecretFile([string]$Path) {
     ) -Label "icacls protect secret")
 }
 
+function Format-DotEnvValue([string]$Value) {
+    # Single quotes preserve Windows backslashes, spaces, and '$' verbatim in dotenvy.
+    if (-not $Value.Contains("'")) {
+        return "'$Value'"
+    }
+    $escaped = $Value.Replace('\', '\\').Replace('"', '\"').Replace('$', '\$')
+    return "`"$escaped`""
+}
+
+function Repair-ExistingEnvQuoting([string]$Path) {
+    # Earlier installers wrote unquoted Windows paths (C:\...), which dotenvy rejects.
+    # Rewrite only unquoted Windows path values while preserving every other setting verbatim.
+    $rawLines = Get-Content -Path $Path -Encoding utf8
+    $changed = $false
+    $updated = New-Object System.Collections.Generic.List[string]
+    foreach ($line in $rawLines) {
+        if ($line -match '^([A-Za-z_][A-Za-z0-9_]*)=(.+)$') {
+            $k = $Matches[1]
+            $v = $Matches[2]
+            $alreadyQuoted = ($v.StartsWith("'") -and $v.EndsWith("'")) -or ($v.StartsWith('"') -and $v.EndsWith('"'))
+            if (-not $alreadyQuoted -and $v -match '^[A-Za-z]:\\') {
+                $updated.Add("$k=$(Format-DotEnvValue $v)")
+                $changed = $true
+                continue
+            }
+        }
+        $updated.Add($line)
+    }
+    if ($changed) {
+        [System.IO.File]::WriteAllLines($Path, $updated.ToArray(), [System.Text.UTF8Encoding]::new($false))
+        Protect-SecretFile $Path
+        Write-SetupLog "Quoted legacy unquoted Windows paths in $Path."
+    }
+}
+
 function Get-OrCreateSecret([string]$Path, [int]$Length = 28) {
     if (Test-Path $Path) {
         $existing = (Get-Content -Raw -Path $Path -Encoding ascii).Trim()
@@ -465,26 +500,27 @@ log_truncate_on_rotation = on
         $UpdatesDir = Join-Path $DataDir "updates"
 
         $envLines = @(
-            "DATABASE_URL=$DatabaseUrl",
+            "DATABASE_URL=$(Format-DotEnvValue $DatabaseUrl)",
             "BIND_ADDR=0.0.0.0",
             "PORT=$HttpPort",
             "DISCOVERY_ENABLED=true",
             "DISCOVERY_PORT=$DiscoveryPort",
             "MIN_SUPPORTED_CLIENT_VERSION=0.1.0",
             "SESSION_TTL_HOURS=16",
-            "LOGS_DIR=$LogsDir",
+            "LOGS_DIR=$(Format-DotEnvValue $LogsDir)",
             "RUST_LOG=patient_adt_server=info,tower_http=info",
-            "UPDATES_DIR=$UpdatesDir",
+            "UPDATES_DIR=$(Format-DotEnvValue $UpdatesDir)",
             "BACKUP_ENABLED=true",
-            "BACKUP_DIR=$BackupDir",
+            "BACKUP_DIR=$(Format-DotEnvValue $BackupDir)",
             "BACKUP_RETENTION_DAYS=30",
             "BACKUP_DAILY_HOUR_UTC=2",
-            "PG_DUMP_PATH=$PgDumpExe"
+            "PG_DUMP_PATH=$(Format-DotEnvValue $PgDumpExe)"
         )
         [System.IO.File]::WriteAllLines($EnvFile, $envLines, [System.Text.UTF8Encoding]::new($false))
         Protect-SecretFile $EnvFile
         Write-SetupLog "Created configuration file at $EnvFile."
     } else {
+        Repair-ExistingEnvQuoting -Path $EnvFile
         Write-SetupLog "Preserved existing configuration file at $EnvFile."
     }
 
@@ -557,6 +593,15 @@ log_truncate_on_rotation = on
         }
     }
     $srvLogDir = Join-Path $DataDir "logs"
+    $startupErrLog = Join-Path $srvLogDir "startup-error.log"
+    if (Test-Path $startupErrLog) {
+        try {
+            $tail = @("--- Tail of startup-error.log ---") + @(Get-Content -Path $startupErrLog -Tail 20)
+            Append-SetupLogLines $tail
+        } catch {
+            Write-SetupLog "WARNING: failed to tail startup-error.log: $($_.Exception.Message)"
+        }
+    }
     try {
         $latestSrvLog = Get-ChildItem -Path $srvLogDir -Filter "patient-adt-server.log*" -File -ErrorAction SilentlyContinue |
             Sort-Object LastWriteTime -Descending | Select-Object -First 1

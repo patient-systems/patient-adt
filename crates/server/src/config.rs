@@ -206,4 +206,32 @@ mod tests {
             Ok(30)
         );
     }
+
+    #[test]
+    fn dotenvy_parses_single_quoted_windows_paths_with_spaces_and_backslashes() {
+        let content = concat!(
+            "DATABASE_URL='postgres://patient_adt:secret@127.0.0.1:5439/patient_adt'\n",
+            "LOGS_DIR='C:\\ProgramData\\patient-adt\\logs'\n",
+            "UPDATES_DIR='C:\\ProgramData\\patient-adt\\updates'\n",
+            "BACKUP_DIR='C:\\ProgramData\\patient-adt\\backups'\n",
+            "PG_DUMP_PATH='C:\\Program Files\\patient-adt-server\\pgsql\\bin\\pg_dump.exe'\n",
+        );
+        let parsed: Vec<(String, String)> = dotenvy::from_read_iter(content.as_bytes())
+            .collect::<Result<Vec<_>, _>>()
+            .expect("single-quoted Windows paths must parse cleanly");
+        assert_eq!(
+            parsed
+                .iter()
+                .find(|(k, _)| k == "PG_DUMP_PATH")
+                .map(|(_, v)| v.as_str()),
+            Some(r"C:\Program Files\patient-adt-server\pgsql\bin\pg_dump.exe")
+        );
+        assert_eq!(
+            parsed
+                .iter()
+                .find(|(k, _)| k == "LOGS_DIR")
+                .map(|(_, v)| v.as_str()),
+            Some(r"C:\ProgramData\patient-adt\logs")
+        );
+    }
 }

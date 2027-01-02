@@ -109,10 +109,14 @@ begin
     if not FileExists(ExpandConstant('{commonappdata}\patient-adt\logs\setup-ok.flag')) then
     begin
       SetupExitFailed := True;
-      MsgBox(
-        'تعذرت تهيئة الخادم تلقائيًا. يرجى مراجعة ملف السجل التالي لمعرفة السبب:' + #13#10 +
-        ExpandConstant('{commonappdata}\patient-adt\logs\setup.log'),
-        mbError, MB_OK);
+      // Never block silent/unattended installs (/SILENT or /VERYSILENT) with a modal MsgBox.
+      if not WizardSilent() then
+      begin
+        MsgBox(
+          'تعذرت تهيئة الخادم تلقائيًا. يرجى مراجعة ملف السجل التالي لمعرفة السبب:' + #13#10 +
+          ExpandConstant('{commonappdata}\patient-adt\logs\setup.log'),
+          mbError, MB_OK);
+      end;
     end;
   end;
 end;
